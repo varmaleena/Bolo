@@ -1,0 +1,11 @@
+# Keep the Cloud Build upload small: no local caches, artifacts, node_modules or test data.
+.git/
+.claude/
+**/__pycache__/
+**/node_modules/
+.pytest_cache/
+artifacts/
+web/dist/
+apps/erp-demo/data/
+eval/audio/
+*.pyc

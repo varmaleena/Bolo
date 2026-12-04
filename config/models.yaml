@@ -1,0 +1,37 @@
+# Bolo model configuration — NEVER hard-code model IDs in application code.
+# Verified live against Vertex AI on project work-511514 (ADC, no API key).
+
+vertexai:
+  enabled: true
+  project: "work-511514"
+  location: "global" # Verified live for gemini-3.5-flash and gemini-3.1-pro-preview
+
+models:
+  # Voice layer: Gemini 3.8 Live, verified through ADC on 2026-12-01
+  voice_live:
+    id: "gemini-3.8-live"
+    location: "us-central1"
+    voice_name: "Aoede" # Multilingual prebuilt voice
+    text_transport: "realtime" # Gemini 3.8: live text turns; client content is history-only
+    # Speech locale is pinned per session by voice/languages.py.
+    # On repeated quota/network errors, try the backup region.
+    fallback_locations: ["us-east4"]
+    silence_duration_ms: 500
+    max_reconnects: 6
+
+  # Browser automation: Gemini computer-use model
+  # gemini-2.5-computer-use-preview-10-2025 returned 404 on work-511514 (us-central1 and global) on 2026-11-30.
+  # gemini-3.5-flash accepts the ComputerUse tool on Vertex AI global (verified live the same day).
+  computer_use:
+    id: "gemini-3.5-flash"
+    location: "global"
+
+  # Planner agent (ADK LlmAgent) — verified live on global
+  planner:
+    id: "gemini-3.1-pro-preview"
+    location: "global"
+
+  # Policy, Verifier, Closer, Insights, Challan vision — verified live on global
+  flash:
+    id: "gemini-3.5-flash"
+    location: "global"

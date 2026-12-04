@@ -1,0 +1,18 @@
+steps:
+  - name: "python:3.11-slim"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        pip install --no-cache-dir -r requirements.txt
+        pytest -v
+
+  - name: "node:20-slim"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        cd apps/erp-demo && npm ci && npm run lint
+
+options:
+  logging: CLOUD_LOGGING_ONLY

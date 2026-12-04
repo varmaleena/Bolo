@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Node / web
+node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+
+# Runtime data (screenshots, uploaded photos, ERP database, test data)
+artifacts/
+apps/erp-demo/data/
+eval/audio/tts_cache/
+
+# Local tooling and secrets
+.claude/
+.env
+*.env

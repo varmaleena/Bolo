@@ -1,0 +1,15 @@
+import type { VoiceLanguage } from './voiceCopy.ts';
+export const workerFlowCopy:Record<VoiceLanguage,{steps:string[];claim:string;confirmHint:string;edit:string;newEntry:string;pending:string;processing:string;done:string;document:string}>={
+ English:{steps:['Document','Delivery details','Confirm','Result'],claim:'Claim value',confirmHint:'Say yes to confirm, or tell Bolo what needs changing.',edit:'Change details',newEntry:'New delivery',pending:'Waiting for manager review',processing:'Processing your confirmed delivery',done:'Delivery recorded',document:'View document'},
+ Hinglish:{steps:['Document','Delivery details','Confirm','Result'],claim:'Claim value',confirmHint:'Confirm karne ke liye haan boliye, ya jo badalna hai batayein.',edit:'Details badlein',newEntry:'Nayi delivery',pending:'Manager review ka intezaar hai',processing:'Confirm delivery process ho rahi hai',done:'Delivery record ho gayi',document:'Document dekhein'},
+ 'हिंदी':{steps:['दस्तावेज़','डिलीवरी विवरण','पुष्टि','परिणाम'],claim:'दावे की राशि',confirmHint:'पुष्टि के लिए हाँ कहें, या बोलो को बताएं कि क्या बदलना है।',edit:'विवरण बदलें',newEntry:'नई डिलीवरी',pending:'प्रबंधक की समीक्षा का इंतज़ार है',processing:'आपकी पुष्टि की गई डिलीवरी प्रोसेस हो रही है',done:'डिलीवरी दर्ज हो गई',document:'दस्तावेज़ देखें'},
+ 'తెలుగు':{steps:['పత్రం','డెలివరీ వివరాలు','నిర్ధారణ','ఫలితం'],claim:'క్లెయిమ్ మొత్తం',confirmHint:'నిర్ధారించడానికి అవును చెప్పండి, లేదా మార్చాల్సిన వివరాలను బోలోకు చెప్పండి.',edit:'వివరాలు మార్చండి',newEntry:'కొత్త డెలివరీ',pending:'మేనేజర్ సమీక్ష కోసం వేచి ఉంది',processing:'నిర్ధారించిన డెలివరీ ప్రాసెస్ అవుతోంది',done:'డెలివరీ నమోదు అయింది',document:'పత్రం చూడండి'},
+ 'தமிழ்':{steps:['ஆவணம்','விநியோக விவரங்கள்','உறுதி','முடிவு'],claim:'கோரிக்கை தொகை',confirmHint:'உறுதிப்படுத்த ஆம் சொல்லுங்கள், அல்லது மாற்ற வேண்டியதை போலோவிடம் கூறுங்கள்.',edit:'விவரங்களை மாற்றவும்',newEntry:'புதிய விநியோகம்',pending:'மேலாளர் மதிப்பாய்வுக்காக காத்திருக்கிறது',processing:'உறுதிப்படுத்திய விநியோகம் செயலாக்கப்படுகிறது',done:'விநியோகம் பதிவு செய்யப்பட்டது',document:'ஆவணத்தைக் காண்க'},
+};
+export const workerWelcome:Record<VoiceLanguage,{title:string;hint:string;start:string}>={
+ English:{title:'Ready for your next delivery',hint:'Your details are saved. Tap the microphone once, then speak. Bolo will guide you through the delivery.',start:'Start speaking'},
+ Hinglish:{title:'Agli delivery shuru karein',hint:'Aapki details saved hain. Mic ek baar dabayein, phir boliye. Bolo aapko guide karega.',start:'Bolna shuru karein'},
+ 'हिंदी':{title:'अपनी अगली डिलीवरी शुरू करें',hint:'आपकी जानकारी सुरक्षित है। एक बार माइक दबाएं, फिर बोलें। बोलो आपको आगे बताएगा।',start:'बोलना शुरू करें'},
+ 'తెలుగు':{title:'మీ తదుపరి డెలివరీ ప్రారంభించండి',hint:'మీ వివరాలు సేవ్ అయ్యాయి. మైక్‌ను ఒకసారి నొక్కి మాట్లాడండి. బోలో మీకు దారి చూపుతుంది.',start:'మాట్లాడటం ప్రారంభించండి'},
+ 'தமிழ்':{title:'அடுத்த விநியோகத்தைத் தொடங்குங்கள்',hint:'உங்கள் விவரங்கள் சேமிக்கப்பட்டுள்ளன. மைக்கை ஒருமுறை தட்டி பேசுங்கள். போலோ வழிகாட்டும்.',start:'பேசத் தொடங்குங்கள்'},
+};

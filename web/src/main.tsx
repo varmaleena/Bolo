@@ -1,0 +1,14 @@
+import "./sessionSlot";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App";
+import Workspace from "./Workspace";
+import IdentityGate from "./IdentityGate";
+import DemoLayout from "./DemoLayout";
+import JudgeView from "./JudgeView";
+import "./styles.css";
+import "./workspace.css";
+const embedded = new URLSearchParams(window.location.search).has("embed");
+const path = window.location.pathname;
+const panel = new URLSearchParams(window.location.search).has("panel");
+createRoot(document.getElementById("root")!).render(<StrictMode>{path === "/" ? <Workspace /> : path === "/demo" ? <DemoLayout /> : <IdentityGate>{embedded ? <App /> : panel && path === "/workspace" ? <JudgeView compact /> : <Workspace />}</IdentityGate>}</StrictMode>);

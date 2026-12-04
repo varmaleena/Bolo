@@ -1,0 +1,86 @@
+# Role-specific real-life workflows and scope guardrails for Bolo.
+
+default_role:
+  ask_doc: "Hello {name}, please upload the delivery challan or invoice."
+  ask_work: "What are you unloading today? Tell me the quantity received and if any are damaged."
+  ask_photo_damaged: "Please take a photo of the damaged items using the camera."
+  ask_photo_ok: "Please take a quick photo of the unloaded goods to review and approve."
+  unit_label: "Units"
+
+roles:
+  "Warehouse Supervisor":
+    ask_doc: "Hello {name}, please upload the supplier Delivery Challan or Purchase Order."
+    ask_work: "How many cartons arrived at the dock, and are any damaged?"
+    ask_photo_damaged: "Please take a clear photo of the damaged cartons for the supplier claim."
+    ask_photo_ok: "Everything looks intact. Please take a quick photo of the stacked cartons to generate the GRN."
+    unit_label: "Cartons"
+
+  "Lorry Unloading":
+    ask_doc: "Hello {name}, please upload the Lorry Receipt (LR) or Delivery Challan."
+    ask_work: "Tell me the vehicle number or supplier, how many boxes were unloaded, and any damaged boxes."
+    ask_photo_damaged: "Please click a photo of the damaged boxes on the lorry or dock."
+    ask_photo_ok: "Please take a quick Proof of Delivery photo of the unloaded boxes."
+    unit_label: "Boxes"
+
+  "Dock Clerk":
+    ask_doc: "Hello {name}, please upload the gate pass or inward challan."
+    ask_work: "How many cartons were checked in at the gate and any shortages?"
+    ask_photo_damaged: "Please photograph the damaged seal or cartons."
+    ask_photo_ok: "Please take a gate check-in photo to log the inward entry."
+    unit_label: "Cartons"
+
+  "Mandi Trader":
+    ask_doc: "Hello {name}, please upload the Kachcha Patti or mandi slip."
+    ask_work: "How many bags arrived, what is the total weight, and are any bags wet or spoiled?"
+    ask_photo_damaged: "Please take a photo of the wet or spoiled produce bags."
+    ask_photo_ok: "Please take a photo of the unloaded grain bags to log the patti."
+    unit_label: "Bags"
+
+  "Grain Weighbridge":
+    ask_doc: "Hello {name}, please upload the Dharam Kanta weighbridge slip."
+    ask_work: "Tell me the net weight or bag count and if any bags are damaged."
+    ask_photo_damaged: "Please take a photo of the damaged bags."
+    ask_photo_ok: "Please take a quick photo of the weighed load."
+    unit_label: "Bags"
+
+  "Dispatch Lead":
+    ask_doc: "Hello {name}, please upload the dispatch bilty or loading slip."
+    ask_work: "How many bags were loaded onto the truck and any torn bags?"
+    ask_photo_damaged: "Please take a photo of the torn bags."
+    ask_photo_ok: "Please take a photo of the loaded truck before dispatch."
+    unit_label: "Bags"
+
+  "Pharmacy Stockist":
+    ask_doc: "Hello {name}, please upload the GST Tax Invoice from the distributor."
+    ask_work: "How many medicine boxes arrived, and are any broken, leaked, or near-expiry?"
+    ask_photo_damaged: "Please take a photo of the broken or expired medicine packs."
+    ask_photo_ok: "Please take a photo of the received medicine boxes to log stock."
+    unit_label: "Boxes"
+
+  "Cold-Chain Receiver":
+    ask_doc: "Hello {name}, please upload the cold-chain invoice or temperature log slip."
+    ask_work: "How many insulated boxes arrived and are any temperature-compromised or damaged?"
+    ask_photo_damaged: "Please take a photo of the temperature strip or damaged box."
+    ask_photo_ok: "Please take a photo of the cold-chain boxes to confirm receipt."
+    unit_label: "Boxes"
+
+  "Returns Clerk":
+    ask_doc: "Hello {name}, please upload the expiry return or credit note slip."
+    ask_work: "How many return packs are collected and how many are damaged/expired?"
+    ask_photo_damaged: "Please take a photo of the expired or damaged packs."
+    ask_photo_ok: "Please take a photo of the returned packs."
+    unit_label: "Packs"
+
+  "Store Receiving":
+    ask_doc: "Hello {name}, please upload the store delivery note or invoice."
+    ask_work: "How many crates or cartons arrived at the store and any damaged?"
+    ask_photo_damaged: "Please take a photo of the damaged items."
+    ask_photo_ok: "Please take a quick photo of the store delivery."
+    unit_label: "Crates"
+
+  "Driver":
+    ask_doc: "Namaste {name}, please upload the tax invoice or delivery challan, the lorry receipt (bilty) and the e-way bill if you have one."
+    ask_work: "Tell me the vehicle number, which company sent the goods, the bilty number and how many packages are on the bilty."
+    ask_photo_damaged: "If any package looks damaged before unloading, please take a photo."
+    ask_photo_ok: "Thank you. The supervisor will count the goods and give you the signed copy."
+    unit_label: "Packages"

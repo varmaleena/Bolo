@@ -1,0 +1,35 @@
+# Bolo policy rules (code-enforced; LLM explains and cites SOPs)
+claim_limit_inr: 10000
+duplicate_window_hours: 24
+over_receipt_factor: 1.1
+confidence_threshold: 0.8
+supplier_fuzzy_threshold: 0.85
+plausibility_factor: 3.0
+claim_rate: 1.0
+
+rules:
+  claim_limit:
+    threshold_inr: 10000
+    outcome: "needs_approval"
+    sop_clause: "SOP-7: claims above ₹10,000 need manager approval"
+
+  duplicate:
+    window_hours: 24
+    outcome: "needs_approval"
+    reason: "possible duplicate"
+    sop_clause: "SOP-4: duplicate supplier + PO + quantity within 24h requires manager review"
+
+  over_receipt:
+    factor: 1.1
+    outcome: "block"
+    sop_clause: "SOP-2: received quantity cannot exceed PO quantity by more than 10%"
+
+  low_confidence:
+    threshold: 0.8
+    outcome: "clarify"
+    sop_clause: "SOP-1: clarify low-confidence entities before planning"
+
+  quantity_mismatch:
+    outcome: "needs_approval"
+    reason: "quantity_mismatch"
+    sop_clause: "SOP-5: mismatch between spoken quantity and challan photo requires manager review"

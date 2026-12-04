@@ -1,0 +1,56 @@
+# Bolo tenant configuration (lean single-tenant demo setup)
+tenants:
+  demo-warehouse:
+    tenant_id: "demo-warehouse"
+    name: "Sharma Logistics — Hyderabad Dock 1"
+    languages:
+      - "hi-IN"
+      - "en-IN"
+      - "ta-IN"
+    allowed_domains:
+      - "localhost"
+      - "127.0.0.1"
+      - "mail.google.com"
+      - "docs.google.com"
+    policies_ref: "config/policies.yaml"
+    manager:
+      name: "Priya"
+      role: "manager"
+      email: "priya.manager@example.com"
+    worker:
+      name: "Ramesh"
+      role: "worker"
+      worker_id: "worker-ramesh"
+    erp:
+      base_url: "http://localhost:3001"
+      login_secret_name: "bolo-erp-demo-creds"
+
+organizations:
+  - id: "demo-warehouse"
+    name: "Sharma Logistics — Hyderabad Dock 1"
+    city: "Hyderabad"
+    erp: "LegacyERP v4.2"
+    approver: "Priya"
+    aliases: ["sharma", "శర్మ", "शर्मा", "சர்மா", "హైదరాబాద్"]
+    roles: ["Warehouse Supervisor", "Lorry Unloading", "Dock Clerk"]
+  - id: "deccan-mandi"
+    name: "Deccan Agri Mandi Cooperative"
+    city: "Guntur"
+    erp: "MandiBooks"
+    approver: "Venkat"
+    aliases: ["deccan", "mandi", "agri", "డెక్కన్", "అగ్రీ", "మండి", "डेक्कन", "मंडी", "டெக்கான்", "மண்டி"]
+    roles: ["Mandi Trader", "Grain Weighbridge", "Dispatch Lead"]
+  - id: "kaveri-pharma"
+    name: "Kaveri Pharma Distributors"
+    city: "Bengaluru"
+    erp: "MedTrack ERP"
+    approver: "Ananya"
+    aliases: ["kaveri", "pharma", "కావేరి", "ఫార్మా", "कावेरी", "फार्मा", "காவேரி", "பார்மா"]
+    roles: ["Pharmacy Stockist", "Cold-Chain Receiver", "Returns Clerk"]
+  - id: "patel-retail"
+    name: "Patel Retail Supply Chain"
+    city: "Ahmedabad"
+    erp: "RetailCore"
+    approver: "Kiran"
+    aliases: ["patel", "retail", "పటేల్", "రిటైల్", "पटेल", "रिटेल", "படேல்"]
+    roles: ["Store Receiving", "Inventory Clerk", "Dispatch Coordinator"]
