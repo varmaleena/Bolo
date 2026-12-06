@@ -1,4 +1,8 @@
-import { readDraft, useDraft } from "./uiState";
+import DeliveryHub from "./DeliveryHub";
+import CompetitionEvidence from "./CompetitionEvidence";
+import { withSlot } from "./sessionSlot";
+import { AccountMenu } from "./IdentityGate";
+import { statusLabel } from "./uiState";
 import { getIdentity, getMembership } from "./identity";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -44,59 +48,65 @@ function fmtClock(ms: number) {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export default function JudgeView({ compact = false, onStartTask }: { compact?: boolean; onStartTask?: () => void }) {
+export default function JudgeView({ compact = false, onStartTask, technicalOnly = false }: { compact?: boolean; technicalOnly?: boolean; onStartTask?: () => void }) {
   const managerView = !!getMembership() && getMembership()?.access_role !== "employee";
+  const [refreshError, setRefreshError] = useState("");
   const [connected, setConnected] = useState(false);
   const [reconnectKey, setReconnectKey] = useState(0);
   const [selectedApp, setSelectedApp] = useState<string | null>(null);
-  const [shots, setShots] = useDraft<Record<string, Shot>>("real-workspace.shots", {});
-  const [taskId, setTaskId] = useDraft<string | null>("real-workspace.taskId", null);
-  const [steps, setSteps] = useDraft<StepState[]>("real-workspace.steps", []);
+  const [shots, setShots] = useState<Record<string, Shot>>({});
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [steps, setSteps] = useState<StepState[]>([]);
   const [planVersion, setPlanVersion] = useState<number>(1);
   const [policy, setPolicy] = useState<{ verdict: string; reasons: string[]; claim_value_inr?: number } | null>(null);
   const [correction, setCorrection] = useState<string | null>(null);
   const [correctionAt, setCorrectionAt] = useState(0);
-  const [shot, setShot] = useDraft<Shot | null>("real-workspace.shot", null);
+  const [shot, setShot] = useState<Shot | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number; intent?: string; op?: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [approval, setApproval] = useState<{ status: string; approver?: string } | null>(null);
   const [voice, setVoice] = useState<{ last?: number; p50?: number; p95?: number }>({});
-  const [taskStart, setTaskStart] = useDraft<number | null>("real-workspace.taskStart", null);
-  const [taskEnd, setTaskEnd] = useDraft<number | null>("real-workspace.taskEnd", null);
-  const [taskStatus, setTaskStatus] = useDraft<string | null>("real-workspace.taskStatus", null);
+  const [taskStart, setTaskStart] = useState<number | null>(null);
+  const [taskEnd, setTaskEnd] = useState<number | null>(null);
+  const [taskStatus, setTaskStatus] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [lastTool, setLastTool] = useState<string | null>(null);
   const stepsRef = useRef<StepState[]>([]);
   stepsRef.current = steps;
 
   useEffect(() => {
+    if (!managerView) return;
     let closed = false;
+    let loading = false;
     const sync = async () => {
+      if (loading) return;
+      loading = true;
       try {
-        const org = readDraft<{ id?: string } | null>("selectedOrg", null);
-        const response = await fetch(`/api/tasks?tenant_id=${encodeURIComponent(getIdentity()?.tenant_id || org?.id || "workspace")}`);
-        if (!response.ok) return;
+        const response = await fetch(`/api/tasks?tenant_id=${encodeURIComponent(getIdentity()?.tenant_id || "workspace")}`);
+        if (!response.ok) throw new Error(response.status === 403 ? "Manager access is required to view activity." : "Activity could not be refreshed.");
         const tasks = await response.json();
-        const task = tasks.find((item: any) => item.task_id === taskId) || tasks.sort((a:any,b:any)=>String(b.created_at).localeCompare(String(a.created_at)))[0];
-        if (closed || !task) return;
-        if (task.task_id !== taskId) {
-          setTaskId(task.task_id);
-          setPlanVersion(task.plan?.version || 1);
-          setSteps((task.plan?.steps || []).map((step:any)=>({...step,status:task.results?.find((result:any)=>result.step_id===step.id)?.status || (task.status === "done" ? "done" : "pending")})));
-          setTaskStart(Date.parse(task.created_at) || Date.now());
-          setTaskEnd(task.completed_at ? Date.parse(task.completed_at) : null);
-        }
+        const task = tasks.sort((a:any,b:any)=>String(b.created_at).localeCompare(String(a.created_at)))[0];
+        if (closed) return;
+        setRefreshError("");
+        if (!task) { setTaskId(null); setSteps([]); setTaskStatus(null); setApproval(null); setPolicy(null); setShot(null); setShots({}); return; }
+        if (task.task_id !== taskId) { setShot(null); setShots({}); setCursor(null); setSelectedApp(null); setApproval(null); }
+        setPlanVersion(task.plan?.version || 1);
+        setPolicy(task.policy || null);
+        const rows = (task.plan?.steps || []).map((step:any) => ({...step, status: task.results?.find((result:any)=>result.step_id===step.id)?.status || (task.status === "done" ? "done" : "pending")}));
+        const posting = task.erp_post;
+        if (posting?.status) rows.push({id:"erp_post",app:"company_erp",action:"post_to_company_erp",status:posting.status === "posted" ? "done" : ["failed","posted_unverified"].includes(posting.status) ? "failed" : posting.status === "running" ? "running" : "waiting",error:posting.status === "posted_unverified" ? "ERP receipt needs verification" : posting.error,path:posting.path});
+        setSteps(rows);
+        if (task.task_id !== taskId) setTaskId(task.task_id);
         setTaskStatus(task.status);
         if (["done", "failed", "cancelled", "rejected", "blocked"].includes(task.status)) setTaskEnd(previous => previous ?? Date.now());
         if (task.status === "awaiting_approval") setApproval(previous => previous?.status === "pending" ? previous : { status: "pending" });
         else setApproval(previous => previous?.status === "pending" ? null : previous);
-        if (task.status === "done") setSteps(previous => previous.some(step => step.status !== "done") ? previous.map(step => ({ ...step, status: "done" })) : previous);
-      } catch { /* Keep the saved snapshot while the feed reconnects. */ }
+      } catch (error) { if (!closed) setRefreshError((error as Error).message || "Activity could not be refreshed."); } finally { loading = false; }
     };
     sync();
     const timer = window.setInterval(sync, 8000);
     return () => { closed = true; window.clearInterval(timer); };
-  }, [taskId]);
+  }, [taskId, managerView]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -104,6 +114,7 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
   }, []);
 
   useEffect(() => {
+    if (!managerView) return;
     let ws: WebSocket | null = null;
     let closed = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +130,7 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
         } catch {
           return;
         }
-        handle(e);
+        handleRef.current(e);
       };
       ws.onclose = () => {
         setConnected(false);
@@ -133,8 +144,9 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
       ws?.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reconnectKey]);
+  }, [reconnectKey, managerView]);
 
+  const handleRef = useRef<(event: any) => void>(() => undefined);
   function handle(e: any) {
     switch (e.type) {
       case "plan": {
@@ -176,7 +188,9 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
       }
       case "erp_post": {
         if (e.task_id && e.task_id !== taskIdRef.current) return;
-        if (e.status === "posted" || e.status === "posted_unverified") {
+        if (e.status === "posted_unverified") {
+          setToast(`ERP receipt ${e.external_gr} needs verification. Ask the manager to check the connected ERP.`);
+        } else if (e.status === "posted") {
           const how = e.path === "computer_use" ? " · Gemini computer use completed a changed screen" : e.path === "learned_skill" ? " · learned skill, no model calls" : "";
           setToast(`Entered in company ERP as ${e.external_gr}${how}`);
           setTimeout(() => setToast(null), 7000);
@@ -201,13 +215,7 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
               : s
           );
         });
-        if (e.status === "done") {
-          const remaining = stepsRef.current.filter((s) => s.id !== e.step_id && s.status !== "done");
-          if (remaining.length === 0) {
-            setTaskEnd(Date.now());
-            setTaskStatus("done");
-          }
-        }
+
         break;
       }
       case "screenshot":
@@ -228,6 +236,7 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
         break;
       case "approval": {
         const a = e.approval || {};
+        if ((a.task_id || e.task_id) !== taskIdRef.current) return;
         setApproval({ status: a.status, approver: a.approver });
         if (a.status === "pending") {
           setSteps((prev) =>
@@ -250,11 +259,13 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
       case "task_status":
         if (e.task_id !== taskIdRef.current) return;
         setTaskStatus(e.status);
-        setTaskEnd(Date.now());
+        if (["done","failed","cancelled","rejected","blocked","undone"].includes(e.status)) setTaskEnd(Date.now());
         break;
     }
   }
+  handleRef.current = handle;
   const taskIdRef = useRef<string | null>(taskId);
+  taskIdRef.current = taskId;
 
   const taskMs = taskStart ? (taskEnd ?? now) - taskStart : 0;
   const awaitingApproval = approval?.status === "pending";
@@ -266,32 +277,28 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
   const displayedShot = selectedApp ? shots[selectedApp] : shot;
   const flashCorrection = now - correctionAt < 2500;
 
-  return (
+  if (!managerView) return <main className="identity-page"><section className="identity-card"><h1>Manager sign-in required</h1><p>Live workspace shows your team’s delivery activity. The current account is an employee account.</p><p>{compact ? "Choose Manager in the demo sidebar and sign in with a manager or organization account, then return here." : "Sign in with your manager or organization account to view team activity."}</p><AccountMenu /></section></main>;
+
+  const automation = (
     <div className={`judge-root ${compact ? "compact" : ""}`}>
       <div className="judge-top">
         <div className="judge-title">
           <span className="judge-dot" /> Bolo · live workspace
-          {taskId && <span className="judge-task">{taskId} · plan v{planVersion}</span>}
+          {taskId && <span className="judge-task">Latest delivery</span>}
         </div>
-        <div className="judge-clocks">
-          <div className="clock">
-            <div className="clock-label">Voice latency</div>
-            <div className="clock-value">{voice.last !== undefined ? fmtMs(voice.last) : "—"}</div>
-            <div className="clock-sub">{voice.p50 !== undefined ? `p50 ${fmtMs(voice.p50)} · p95 ${fmtMs(voice.p95)}` : "end of speech → first audio"}</div>
-          </div>
-          <div className="clock">
-            <div className="clock-label">Task time</div>
-            <div className="clock-value">{fmtClock(taskMs)}</div>
-            <div className="clock-sub">{taskStatus === "done" ? "completed" : taskStatus === "failed" ? "failed" : taskStart ? "running" : "waiting for confirm"}</div>
-          </div>
+        <div className="workspace-summary" aria-label="Delivery progress">
+          <div><span>Delivery status</span><strong>{taskStatus ? statusLabel(taskStatus) : "Ready for a delivery"}</strong></div>
+          <div><span>Next step</span><strong>{awaitingApproval ? "Manager review" : taskStatus === "done" ? (steps.some(step=>step.id==="erp_post" && step.status==="failed") ? "Verify connected ERP" : steps.some(step=>step.id==="erp_post" && ["running","waiting"].includes(step.status)) ? "Posting to connected ERP" : "Review saved records") : taskStatus === "failed" || taskStatus === "blocked" ? "Review the issue" : taskStatus === "awaiting_confirm" ? "Supervisor confirmation" : taskStatus === "running" || taskStatus === "queued" ? "Bolo is processing" : "Submit a delivery"}</strong></div>
         </div>
       </div>
 
       <div className="workspace-connection" role="status">{connected ? "Activity feed connected" : "Activity feed disconnected. Reconnecting…"}{!connected && <button className="btn-outline" onClick={() => setReconnectKey(key => key + 1)}>Reconnect</button>}</div>
+      {refreshError && <p className="queue-error" role="alert">{refreshError} The last successful view may be out of date.</p>}
       {awaitingApproval && <div className="judge-banner">Human approval required · {policy?.reasons?.[0] || "manager decision pending"}</div>}
       {approval?.status === "approved" && <div className="judge-banner ok">Approved by {approval.approver || "manager"} · resuming</div>}
-      {taskStatus === "failed" && <div className="judge-banner">Task stopped at a failed step · nothing after it was done</div>}
+      {taskStatus === "failed" && <div className="judge-banner">Delivery needs attention. Review the failed step before retrying.</div>}
 
+      {new URLSearchParams(location.search).get("demo") === "1" && <CompetitionEvidence/>}
       <div className="judge-body">
         <div className="judge-workspace">
           <div className="ws-tabs" aria-label="Application snapshots">
@@ -304,7 +311,7 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
           <div className="ws-screen">
             {displayedShot ? (
               <div className="ws-shot-wrap">
-                <img className="ws-shot" src={displayedShot.url} alt="Live cloud browser" />
+                <img className="ws-shot" src={withSlot(displayedShot.url)} alt="Live cloud browser" />
                 {cursor && !selectedApp && (
                   <div
                     className="ws-cursor"
@@ -314,7 +321,7 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
                 )}
               </div>
             ) : (
-              <div className="ws-empty"><strong>{selectedApp ? `No ${APP_LABEL[selectedApp]} snapshot yet` : "Your task will appear here"}</strong><p>{managerView ? "Employee delivery activity appears here. Review confirmed documents and approval requests in your manager workspace." : "Confirm a delivery to follow its progress here."}</p>{managerView ? <a className="btn-primary" href="/manager">Review deliveries</a> : onStartTask ? <button className="btn-primary" onClick={onStartTask}>Open worker assistant</button> : <a className="btn-primary" href="/worker">Open worker assistant</a>}</div>
+              <div className="ws-empty"><strong>{selectedApp ? `No ${APP_LABEL[selectedApp]} snapshot yet` : "Your task will appear here"}</strong><p>{managerView ? "Employee delivery activity appears here. Review confirmed documents and approval requests in your manager workspace." : "Confirm a delivery to follow its progress here."}</p>{compact ? <p>Choose Supervisor in the demo sidebar to submit a delivery, or Manager to review approvals. This screen shows live execution activity.</p> : managerView ? <a className="btn-primary" href="/manager">Review deliveries</a> : onStartTask ? <button className="btn-primary" onClick={onStartTask}>Open worker assistant</button> : <a className="btn-primary" href="/worker">Open worker assistant</a>}</div>
             )}
             {cursor?.intent && !selectedApp && <div className="ws-intent">Gemini computer use: {cursor.intent}</div>}
             {toast && <div className="ws-toast">{toast}</div>}
@@ -339,11 +346,10 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
               </li>
             ))}
           </ol>
-          {lastTool && <div className="panel-line tool">Gemini Live → {lastTool}</div>}
           {correction && <div className={`panel-line correction ${flashCorrection ? "flash" : ""}`}>{correction}</div>}
           {policy && (
             <div className="panel-line policy">
-              Policy: {policy.verdict === "needs_approval" ? "needs approval" : policy.verdict}
+              Policy trigger: {policy.verdict === "needs_approval" ? (taskStatus === "done" ? "exception reviewed before execution" : "manager review required") : policy.verdict}
               {policy.claim_value_inr ? ` · claim ₹${Math.round(policy.claim_value_inr).toLocaleString("en-IN")}` : ""}
               {policy.reasons?.[0] ? ` · ${policy.reasons[0]}` : ""}
             </div>
@@ -352,4 +358,5 @@ export default function JudgeView({ compact = false, onStartTask }: { compact?: 
       </div>
     </div>
   );
+  return getIdentity() && !technicalOnly ? <DeliveryHub automation={automation}/> : automation;
 }

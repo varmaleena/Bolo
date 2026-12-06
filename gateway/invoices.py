@@ -70,6 +70,24 @@ def authorized_task(task_id):
     return task
 
 
+@router.get('/api/tasks/{task_id}/billing-profile')
+def task_billing_profile(task_id:str):
+    task=authorized_task(task_id)
+    return get_store().get_doc('billing_settings',task['tenant_id'])
+
+
+@router.post('/api/tasks/{task_id}/billing-profile')
+def configure_task_billing(task_id:str,data:BillingSettings):
+    task=authorized_task(task_id);identity=current_identity.get()
+    if not identity.get('demo_sandbox'): require_admin()
+    if data.invoice_prefix=='CN': raise HTTPException(422,'CN is reserved for credit notes')
+    store=get_store();old=store.get_doc('billing_settings',task['tenant_id'])
+    if old and old.get('invoice_prefix')!=data.invoice_prefix and store.query_docs('invoices',{'tenant_id':task['tenant_id'],'status':'issued'}): raise HTTPException(409,'The invoice series cannot change after issuance')
+    value={**data.model_dump(mode='json'),'updated_by':identity['uid']}
+    store.set_doc('billing_settings',task['tenant_id'],value)
+    return value
+
+
 @router.get('/api/tasks/{task_id}/invoices')
 def list_invoices(task_id:str):
     authorized_task(task_id)
@@ -94,7 +112,8 @@ def create_invoice(task_id:str,data:InvoiceDraft):
         subtotal+=total;lines.append({**line.model_dump(mode='json'),'amount':str(total)})
     tax=(subtotal*Decimal(seller['tax_percent'])/100).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
     if subtotal+tax>Decimal('1000000000000'): raise HTTPException(422,'Invoice total exceeds the supported limit')
-    record={'id':identifier,'tenant_id':task['tenant_id'],'task_id':task_id,'created_by':task.get('created_by'),'prepared_by':current_identity.get()['uid'],'source_plan_version':task['plan']['version'],'status':'draft','kind':'invoice','request_digest':digest,'seller':seller,'buyer':{'name':data.buyer_name,'address':data.buyer_address,'tax_id':data.buyer_tax_id},'lines':lines,'subtotal':str(subtotal),'tax_amount':str(tax),'total':str(subtotal+tax),'currency':seller['currency'],'created_at':now(),'pdf_url':f'/api/tasks/{task_id}/invoices/{identifier}.pdf'}
+    reference={**{key:(task.get('source_document') or {}).get(key) for key in ('invoice_no','challan_no','po_ref','lr_no','vehicle_no','packages','seal_no','origin','destination','freight_terms')},**{key:value for key,value in (task['entities'].get('arrival') or {}).items() if key in {'lr_no','vehicle_no','transporter'}}}
+    record={'id':identifier,'tenant_id':task['tenant_id'],'task_id':task_id,'created_by':task.get('created_by'),'prepared_by':current_identity.get()['uid'],'demo_sandbox':bool(current_identity.get().get('demo_sandbox')),'source_plan_version':task['plan']['version'],'status':'draft','kind':'invoice','request_digest':digest,'transport_reference':reference,'seller':seller,'buyer':{'name':data.buyer_name,'address':data.buyer_address,'tax_id':data.buyer_tax_id},'lines':lines,'subtotal':str(subtotal),'tax_amount':str(tax),'total':str(subtotal+tax),'currency':seller['currency'],'created_at':now(),'pdf_url':f'/api/tasks/{task_id}/invoices/{identifier}.pdf'}
     if not store.atomic_commit([put('invoices',identifier,record),audit(task,'invoice.drafted',{'invoice_id':identifier})],[check('invoices',identifier,None),check('tasks',task_id,{'status':'done','plan.version':task['plan']['version']})]): raise HTTPException(409,'Delivery or invoice changed; refresh before continuing')
     return record
 
@@ -140,26 +159,8 @@ def transition_invoice(task_id:str,invoice_id:str,data:Transition):
 
 
 def render_invoice(record):
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle
-    from xml.sax.saxutils import escape
-    styles=getSampleStyleSheet()
-    from gateway.delivery_documents import document_styles
-    p,heading,section=document_styles()
-    output=BytesIO();doc=SimpleDocTemplate(output,pagesize=A4,leftMargin=40,rightMargin=40,topMargin=40,bottomMargin=40)
-    seller=record['seller'];buyer=record['buyer']
-    title=('CREDIT NOTE' if record['kind']=='credit_note' else 'INVOICE')+(' - DRAFT' if record['status']=='draft' else '')
-    story=[Paragraph(title,styles['Title']),p(seller['legal_name']),p(seller['address']),p('Tax ID: '+(seller.get('tax_id') or 'Not provided')),Spacer(1,16),p('Number: '+record.get('number','Not issued')),p('Date: '+record.get('issued_at',record['created_at'])[:10]),p('Delivery: '+record['task_id']),Spacer(1,16),p('Bill to: '+buyer['name']),p(buyer['address']),p('Buyer tax ID: '+(buyer.get('tax_id') or 'Not provided')),Spacer(1,18)]
-    rows=[[p(value) for value in ['Description','Qty / unit','Unit price','Amount']]]
-    rows.extend([[p(line['description']),p(line['quantity']+' '+line['unit']),p(line['unit_price']),p(line['amount'])] for line in record['lines']])
-    table=Table(rows,colWidths=[245,90,80,100],repeatRows=1,hAlign='LEFT')
-    table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#eeeeee')),('GRID',(0,0),(-1,-1),.4,colors.HexColor('#cccccc')),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),9)]))
-    story.extend([table,Spacer(1,18),p('Subtotal: '+record['currency']+' '+record['subtotal']),p(seller['tax_label']+' ('+seller['tax_percent']+'%): '+record['tax_amount']),p('Total: '+record['currency']+' '+record['total']),Spacer(1,18),p(seller.get('payment_details') or '')])
-    if record.get('original_invoice'): story.extend([p('Full credit against: '+record['original_invoice']),p(record['credit_reason'])])
-    story.append(p('Status: '+record['status']+'. Charges entered and authorized by the issuing organization.'))
-    doc.build(story);return output.getvalue()
+    from gateway.receiving_pdf import render_billing_document
+    return render_billing_document(record)
 
 
 @router.get('/api/tasks/{task_id}/invoices/{invoice_id}.pdf')

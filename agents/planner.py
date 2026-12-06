@@ -1,4 +1,4 @@
-"""Planner ADK LlmAgent and deterministic plan builder/patcher (SPEC.md sections 5 & 5A)."""
+"""Planner ADK LlmAgent and deterministic plan builder/patcher."""
 
 from __future__ import annotations
 

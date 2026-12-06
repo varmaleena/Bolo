@@ -1,4 +1,4 @@
-"""Gemini Live API tool declarations, system prompt, and session config (SPEC.md section 4)."""
+"""Gemini Live API tool declarations, system prompt, and session config."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from agents.firestore_schema import Collections, InMemoryFirestoreStore, get_sto
 from agents.model_config import load_models_config
 from executor.audit import write_audit_event
 from mcp.data_server import lookup_po, lookup_supplier
-from voice.languages import language_rule, speech_config, read_back_sentence
+from voice.languages import language_rule, speech_config, read_back_sentence, ASSISTANT_ROLE_RULE
 
 BOLO_VOICE_SYSTEM_PROMPT = """You are Bolo, a calm warehouse back-office assistant.
 1. Keep responses to short sentences; maximum two sentences per turn while a task runs.
@@ -132,7 +132,7 @@ def build_live_connect_config(
     return types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
         system_instruction=types.Content(
-            parts=[types.Part.from_text(text=f"{BOLO_VOICE_SYSTEM_PROMPT}\n\n{lang_rule}")]
+            parts=[types.Part.from_text(text=f"{BOLO_VOICE_SYSTEM_PROMPT}\n\n{ASSISTANT_ROLE_RULE}\n\n{lang_rule}")]
         ),
         tools=build_live_tool_declarations(),
         input_audio_transcription=types.AudioTranscriptionConfig(),

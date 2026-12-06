@@ -29,7 +29,7 @@ def _erp_receipt_count() -> int:
 @pytest.fixture(scope="module")
 def erp_server():
     data_dir = tempfile.mkdtemp(prefix="bolo-erp-connector-")
-    env = {**os.environ, "PORT": str(ERP_PORT), "ERP_DATA_DIR": data_dir}
+    env = {**os.environ, "PORT": str(ERP_PORT), "ERP_DATA_DIR": data_dir, "BOLO_INTERNAL_ERP_KEY":"isolated-test-service-key"}
     subprocess.check_call(["node", "src/seed.js"], cwd=ERP_DIR, env=env)
     proc = subprocess.Popen(["node", "src/server.js"], cwd=ERP_DIR, env=env)
     deadline = time.time() + 15
@@ -61,7 +61,7 @@ def real_store(tmp_path, monkeypatch, erp_server):
 def _confirmed_task(store, received: int, damaged: int = 0) -> str:
     data = {"tenant_id": "owner", "supplier": "Sharma Traders", "po_ref": "PO-2026-001", "cartons_received": received,
             "cartons_damaged": damaged, "unit_price": 4200, "currency": "INR", "language": "English"}
-    preview = real_workflow.create_task(data)
+    preview = real_workflow.create_task(data,{"supplier":"Sharma Traders","invoice_qty":received,"unit_price":"4200","currency":"INR","po_ref":"PO-2026-001"})
     task = store.get_doc("tasks", preview["task_id"])
     events: list[dict] = []
 
@@ -174,3 +174,33 @@ def test_company_erp_is_visible_read_only_through_bolo(real_store):
     assert 'href="/api/erp-view/purchasing' in page.text and 'href="/purchasing' not in page.text
     assert "<button disabled" in page.text
     assert client.post("/api/erp-view/goods-receipt", data={"supplier": "x"}).status_code == 405
+
+
+def test_internal_erp_starts_empty_and_isolates_each_organization(real_store,monkeypatch,erp_server):
+    import httpx
+    monkeypatch.setenv('BOLO_INTERNAL_ERP','1')
+    monkeypatch.setenv('BOLO_INTERNAL_ERP_URL',erp_server)
+    monkeypatch.setenv('BOLO_INTERNAL_ERP_KEY','isolated-test-service-key')
+    def read_receipts(tenant):
+        with httpx.Client(base_url=erp_server+'/tenant/'+tenant,follow_redirects=True) as client:
+            client.post('/login',data={'username':'supervisor','password':'bolo-erp-demo'})
+            return client.get('/goods-receipt').text
+    assert 'Sharma Traders' not in read_receipts('owner')
+    task_id,state,events=_confirmed_task(real_store,28)
+    assert state['status']=='posted',state
+    assert 'Sharma Traders' in read_receipts('owner')
+    other=read_receipts('other-organization')
+    assert 'Sharma Traders' not in other and state['external_gr'] not in other
+    headers={'X-Bolo-Internal-Key':'isolated-test-service-key'}
+    with httpx.Client(base_url=erp_server+'/tenant/owner') as client:
+        original={'gr_number':state['external_gr'],'accepted':25,'held':3,'rejected':0,'revision':7}
+        assert client.post('/internal/disposition',headers=headers,json=original).status_code==200
+        assert client.post('/internal/disposition',headers=headers,json={**original,'accepted':24,'held':4,'revision':8}).status_code==200
+        assert client.post('/internal/disposition',headers=headers,json=original).status_code==409
+        actual=client.get('/internal/receipts/'+state['external_gr']).json()
+        assert actual['accepted_qty']==24 and actual['held_qty']==4
+    real_workflow.undo_task(real_store.get_doc('tasks',task_id))
+    async def emit(event): pass
+    reversed_state=asyncio.run(erp_connector.void_internal_post(task_id,emit))
+    assert reversed_state['status']=='voided'
+    assert asyncio.run(erp_connector.void_internal_post(task_id,emit))['status']=='voided'

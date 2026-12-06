@@ -42,6 +42,10 @@ def session_slot(scope) -> str | None:
 
 def cookie_name(scope) -> str:
     slot = session_slot(scope)
+    headers = dict(scope.get("headers", []))
+    query = dict(parse_qsl(scope.get("query_string", b"").decode()))
+    if headers.get(b"x-bolo-demo") == b"1" or query.get("bolo_demo") == "1":
+        return f"bolo_demo_session_{slot or '3'}"
     return f"{COOKIE}_{slot}" if slot else COOKIE
 ROLES = {"employee", "manager", "admin", "owner"}
 current_identity = ContextVar("bolo_identity", default=None)
@@ -119,7 +123,12 @@ def session_from_scope(scope):
     session = get_store().get_doc("identity_sessions", digest(value))
     if not session or session.get("revoked") or session["expires_at"] <= time.time():
         raise HTTPException(401, "Your session expired. Sign in again.")
-    verify_account(session['uid'],session.get('auth_time'))
+    if session.get('demo_sandbox'):
+        workspace = get_store().get_doc('tenants', session.get('tenant_id')) or {}
+        if os.getenv('BOLO_PUBLIC_DEMO','0') != '1' or not cookie_name(scope).startswith('bolo_demo_session_') or not workspace.get('demo_sandbox') or workspace.get('expires_at',0) <= time.time():
+            raise HTTPException(401, 'Demo session expired')
+    else:
+        verify_account(session['uid'],session.get('auth_time'))
     if session.get("tenant_id"):
         row = get_store().get_doc("memberships", f"{session['tenant_id']}:{session['uid']}") or {}
         if row.get("sessions_revoked_at", 0) > session.get("created_at", 0):
@@ -414,7 +423,7 @@ class IdentityBoundary:
         path = scope.get("path", "")
         if demo_data_allowed() or scope["type"] not in {"http", "websocket"} or not path.startswith(("/api/", "/ws/", "/a2a")):
             return await self.app(scope, receive, send)
-        public = {"/api/identity/config", "/api/identity/login", "/api/identity/logout", "/api/health", "/healthz", "/api/webhooks/whatsapp"}
+        public = {"/api/demo-sandbox", "/api/identity/config", "/api/identity/login", "/api/identity/logout", "/api/health", "/healthz", "/api/webhooks/whatsapp"}
         identity_context = None
         slot=None;heartbeat=None;slot_uid=None
         try:
@@ -428,10 +437,15 @@ class IdentityBoundary:
                     raise HTTPException(403, "Cross-site requests are not allowed")
             if path in public:
                 if path=='/api/identity/login':
-                    from gateway.limits import consume
-                    consume(str(scope.get('client',('unknown',))[0]),'login',20,300)
+                    from gateway.limits import client_address, consume
+                    consume(client_address(scope),'login',20,300)
                 return await self.app(scope, receive, send)
             session = await asyncio.to_thread(session_from_scope,scope)
+            if session.get('demo_sandbox'):
+                if path.startswith('/api/identity/') and path not in {'/api/identity/me','/api/identity/profile','/api/identity/logout'}:
+                    raise HTTPException(403, 'Demo accounts cannot manage real identities or organizations')
+                if path.startswith(('/api/settings/', '/api/webhooks/', '/a2a')) or path.startswith('/api/erp-connection') and scope.get('method') not in {'GET','HEAD'}:
+                    raise HTTPException(403, 'External integrations and issued invoices are unavailable in the public demo')
             if path.startswith("/api/identity/"):
                 if scope.get('method') in {'POST','PATCH','PUT'} and path!='/api/identity/logout':
                     from gateway.limits import consume
@@ -531,7 +545,8 @@ class IdentityBoundary:
                 receive = replay
             if scope["type"] == "websocket":
                 from gateway.limits import live_slot
-                slot_uid=session['uid'];slot=live_slot(slot_uid)
+                slot_uid=session['uid'] if path in {'/ws/agent','/ws/onboarding','/ws/live-audio'} else None
+                slot=live_slot(slot_uid) if slot_uid else None
                 cookies=SimpleCookie();cookies.load(headers.get(b'cookie',b'').decode())
                 scope['state']['_session_hash']=digest(cookies[cookie_name(scope)].value)
                 with _live_lock: _live_scopes[id(scope)]=scope
@@ -540,7 +555,7 @@ class IdentityBoundary:
                         await asyncio.sleep(20)
                         try:
                             await asyncio.to_thread(connection_identity,scope)
-                            await asyncio.to_thread(live_slot,slot_uid,slot)
+                            if slot_uid: await asyncio.to_thread(live_slot,slot_uid,slot)
                         except Exception:
                             try: await send({'type':'websocket.close','code':1008,'reason':'Your access changed or connection expired.'})
                             except Exception: pass

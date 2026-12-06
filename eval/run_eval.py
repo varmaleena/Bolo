@@ -1,4 +1,4 @@
-"""Run the 25-task Bolo evaluation set and generate eval/report.md (SPEC.md section 12)."""
+"""Run deterministic policy fixtures. This does not evaluate native audio or field resilience."""
 
 from __future__ import annotations
 
@@ -103,16 +103,18 @@ def run_eval() -> dict:
     p95 = int(sorted(latencies_ms)[min(len(latencies_ms) - 1, int(0.95 * (len(latencies_ms) - 1)))])
 
     report_lines = [
-        "# Bolo Evaluation Report (25-Task Test Set)",
+        "# Bolo deterministic policy evaluation",
+        "",
+        "These are structured policy fixtures. No audio, acoustic noise, transcription, accents or native Live calls are exercised. Language and SNR fields are scenario labels only. Timings measure local policy code, not voice response. Do not cite this report as acoustic accuracy or sub-second voice evidence.",
         "",
         f"- **Tasks evaluated**: {len(rows)}",
         f"- **Overall success rate**: {passed}/{len(rows)} ({(passed / len(rows)) * 100:.1f}%)",
-        f"- **Clean accuracy**: {sum(clean_results)}/{len(clean_results)}",
-        f"- **Noisy (~10 dB SNR) accuracy**: {sum(noisy_results)}/{len(noisy_results)}",
+        f"- **Fixtures labelled clean**: {sum(clean_results)}/{len(clean_results)}",
+        f"- **Fixtures labelled noisy (no audio tested)**: {sum(noisy_results)}/{len(noisy_results)}",
         f"- **Corrections handled**: {corrections_ok}/5",
-        f"- **Pipeline latency (p50 / p95)**: {p50} ms / {p95} ms",
+        f"- **Local policy execution time (p50 / p95)**: {p50} ms / {p95} ms",
         "",
-        "## Accuracy by Language",
+        "## Policy fixtures grouped by scenario language",
         "",
         "| Language | Passed | Total |",
         "| --- | ---: | ---: |",

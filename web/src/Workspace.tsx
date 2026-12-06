@@ -1,3 +1,5 @@
+import PhoneFrame from "./PhoneFrame";
+import ConnectedERP from "./ConnectedERP";
 import { managerCopy } from "./managerCopy";
 import { workerFlowCopy } from "./workerFlowCopy";
 import { uiLanguage } from "./uiLanguage";
@@ -7,29 +9,29 @@ import NotificationCenter from "./NotificationCenter";
 import { useEffect, useRef, useState } from "react";
 import { type WorkspaceContext } from "./uiState";
 import App from "./App";
-import ERPView from "./ERPView";
 import JudgeView from "./JudgeView";
 import { IconBolo } from "./icons";
 import OrganizationAdmin from "./OrganizationAdmin";
 import { AccountMenu } from "./IdentityGate";
 import { getIdentity, getMembership, roleHome } from "./identity";
 
-type Page = "home" | "worker" | "workspace" | "manager" | "erp" | "organization";
+type Page = "home" | "worker" | "workspace" | "manager" | "erp" | "organization" | "connectedErp";
 const screens: { id: Page; path: string; label: string }[] = [
   { id: "worker", path: "/worker", label: "Worker" },
-  { id: "workspace", path: "/workspace", label: "Live workspace" },
   { id: "manager", path: "/manager", label: "Manager" },
-  { id: "erp", path: "/erp", label: "Bolo ERP" },
+  { id: "connectedErp", path: "/connected-erp", label: "Company ERP" },
   { id: "organization", path: "/organization", label: "Organization" },
 ];
 function currentPage(): Page {
+  if (window.location.pathname === "/workspace") return "workspace";
+  if (window.location.pathname === "/erp") return "connectedErp";
   if (window.location.pathname === "/judge") return "workspace";
   if (window.location.pathname === "/demo") return "worker";
   return screens.find(screen => screen.path === window.location.pathname)?.id || "home";
 }
 export default function Workspace() {
   const [page, setPage] = useState<Page>(currentPage);
-  const [appPage, setAppPage] = useState<"home" | "worker" | "manager">(page === "workspace" || page === "erp" || page === "organization" ? "home" : page);
+  const [appPage, setAppPage] = useState<"home" | "worker" | "manager">(page === "workspace" || page === "erp" || page === "organization" || page === "connectedErp" ? "home" : page);
   const [menuOpen, setMenuOpen] = useState(false);
   const [context, setContext] = useState<WorkspaceContext>({ worker: "", organization: "", managerSignedIn: false, pending: 0, taskId: null, taskStatus: "No active task", connected: false });
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -44,7 +46,7 @@ export default function Workspace() {
   },[]);
   const member = useMembership();
   const text=uiText(member?.language);
-  const screenLabel=(id:Page)=>text[id];
+  const screenLabel=(id:Page)=>id === "connectedErp" ? "Company ERP" : text[id];
   const taskLabel=()=>{const value=context.taskStatus.toLowerCase();const copy=managerCopy(member?.language);const flow=workerFlowCopy[uiLanguage(member?.language)];
     if(/review required|awaiting.confirm/.test(value))return flow.steps[2];
     if(/pending|awaiting.approval/.test(value))return flow.pending;
@@ -85,7 +87,7 @@ export default function Workspace() {
   function show(next: Page) {
     setPage(next);
     setMenuOpen(false);
-    if (next !== "workspace" && next !== "erp" && next !== "organization") setAppPage(next);
+    if (next !== "workspace" && next !== "erp" && next !== "organization" && next !== "connectedErp") setAppPage(next);
   }
   function navigate(next: Page) {
     if (page === "home" || next === "home") { window.location.assign(screens.find(screen => screen.id === next)?.path || "/"); return; }
@@ -126,9 +128,10 @@ export default function Workspace() {
     </aside>
     </>}
     <div className="screen-content" ref={content} tabIndex={-1} aria-label={screenLabel(page)}>
-      {(page === "home" || page === "worker" || page === "manager") && <App page={page === "home" ? "home" : page === "manager" ? "manager" : "worker"} onNavigate={navigate} onContext={setContext} />}
+      {(page === "home" || page === "manager") && <App page={page} onNavigate={navigate} onContext={setContext} />}
+      {page === "worker" && <div className="regular-device-stage"><PhoneFrame><App page="worker" onNavigate={navigate} onContext={setContext} /></PhoneFrame></div>}
+      {page === "connectedErp" && <ConnectedERP />}
       {page === "organization" && <OrganizationAdmin />}
-      {page === "erp" && <ERPView tenantId={context.organization ? undefined : "workspace"} />}
       {page === "workspace" && <JudgeView onStartTask={() => navigate("worker")} />}
     </div>
   </div>;

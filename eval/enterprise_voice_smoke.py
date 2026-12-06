@@ -39,7 +39,7 @@ async def case(language,question,statement):
     async with client.aio.live.connect(model=get_model_id('voice_live'),config=config) as live:
         await send_live_text(live,question)
         async for response in live.receive():
-            if response.tool_call: raise AssertionError('Document question unexpectedly requested a business tool')
+            if response.tool_call: raise AssertionError('Document question unexpectedly requested a business tool: '+str([{'name':call.name,'args':dict(call.args or {})} for call in response.tool_call.function_calls or []]))
             sc=response.server_content
             if sc and sc.output_transcription: captions.append(sc.output_transcription.text or '')
             if sc and sc.turn_complete: break

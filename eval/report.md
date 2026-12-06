@@ -1,13 +1,15 @@
-# Bolo Evaluation Report (25-Task Test Set)
+# Bolo deterministic policy evaluation
+
+Historical structured-fixture result, not an acoustic or Gemini Live evaluation. No recorded audio was supplied. Language and SNR fields are scenario labels only. The times below measure local policy code, not voice response.
 
 - **Tasks evaluated**: 25
 - **Overall success rate**: 24/25 (96.0%)
-- **Clean accuracy**: 11/12
-- **Noisy (~10 dB SNR) accuracy**: 13/13
+- **Fixtures labelled clean**: 11/12
+- **Fixtures labelled noisy (no audio tested)**: 13/13
 - **Corrections handled**: 5/5
-- **Pipeline latency (p50 / p95)**: 5 ms / 5 ms
+- **Local policy execution time (p50 / p95)**: 5 ms / 5 ms
 
-## Accuracy by Language
+## Policy fixtures grouped by scenario language
 
 | Language | Passed | Total |
 | --- | ---: | ---: |

@@ -1,20 +1,17 @@
-# Before demo day: Live quota and Gemini Enterprise
+# Gemini Enterprise readiness
 
-## 1. Raise the Gemini Live quota (do this first; approval can take days)
-Repeated tests hit "1011 Resource exhausted" on `gemini-live-2.5-flash-native-audio` (us-central1). Bolo reconnects and fails over to us-east4, but a drop costs 8–20 s on camera.
+Read-only app discovery on 4 December 2026 returned HTTP 403 in project `work-511514` for the locations queried by agents-cli. This establishes an access blocker, not proof that no app exists. Registration has not been performed.
 
-1. Google Cloud console → project `work-511514` → IAM & Admin → Quotas & system limits.
-2. Filter: service "Vertex AI API", text "live" or the model name. Look for concurrent Live API sessions and requests per minute for the native-audio model in `us-central1` (and `us-east4`).
-3. Select each, Edit quota, request a higher value (for example 10 concurrent sessions), and give the reason "hackathon demo, real-time voice agent".
-4. If the model shows as shared capacity (no editable quota), the fallback region and a quiet recording time are the mitigation; record early in the day.
+The Gemini app supports a text companion, not Bolo's native bidirectional voice transport. Keep audio in Bolo. The A2A card describes the implemented read-only audit/scorecard capabilities and does not advertise transaction execution or unsupported streaming/push notifications.
 
-## 2. Register Bolo in Gemini Enterprise (25% criterion)
-Needs a Gemini Enterprise subscription or trial in the project.
+The current customer gateway requires verified organization sessions and blocks the legacy `/a2a` invocation path. **Do not make it anonymous to force registration.** Before publishing, implement and test a service/user authorization bridge with an explicit organization mapping, configured audience and least-privilege read access. Discovery of an agent card alone is not an integration.
 
-1. Console → Gemini Enterprise (AI Applications) → create or open an app.
-2. Agents → Add agent → "Custom agent via A2A" (or "Agent Development Kit" if offered).
-3. Agent card URL: `https://bolo-798642284156.asia-south1.run.app/.well-known/agent-card.json`. A2A endpoint: `https://bolo-798642284156.asia-south1.run.app/a2a`.
-4. Test in Gemini Enterprise chat: "Show every claim Bolo filed today above ₹10,000" and "Which supplier has the highest damage rate this week?"
-5. Record this as a 10–15 s backup clip for the video.
+Required next steps:
 
-If you can't get Gemini Enterprise access in time, show the A2A agent card and the `/manager` approval in the video and say Enterprise registration is the next step. SPEC section 13 allows that fallback.
+1. Obtain authorized access to the intended Gemini Enterprise app and confirm its resource ID.
+2. Deploy the current Bolo release with verified cloud settings and durable storage.
+3. Implement the authenticated text companion bridge and demonstrate cross-tenant rejection.
+4. Register the deployed text companion using the correct app ID and service identity; verify a real query in Gemini Enterprise.
+5. Capture registration and successful authorized query evidence for judges. Never claim publication from a dependency, card or screenshot alone.
+
+Model IDs and regions come from `config/models.yaml`; quota and model availability need live acceptance. Do not copy historical model names or old public URLs from video scripts.

@@ -163,3 +163,40 @@ def test_company_erp_screenshot_is_visible_to_the_team_but_not_to_other_organiza
         assert other.get("/api/screenshots/" + shot.name).status_code == 404
     finally:
         shot.unlink(missing_ok=True)
+
+
+def test_negated_seal_is_not_reported_as_intact():
+    for text in ('not intact', 'seal not intact', 'broken, not intact'):
+        assert arrivals.normalize_seal(text) == 'broken'
+
+
+def test_disputed_pod_does_not_gate_out_the_vehicle(store):
+    gate_entry(store)
+    preview = count({'cartons_received': 30, 'cartons_damaged': 0, 'operational_details': {'seal_status': 'intact'}})
+    commit(store, preview['task_id'])
+    task = store.get_doc('tasks', preview['task_id'])
+    signed = arrivals.acknowledge_pod(task['pod_id'], DRIVER, 'disputed', 'Count needs review')
+    row = store.get_doc('arrivals', signed['arrival_id'])
+    assert row['status'] == 'disputed'
+    assert not row.get('gate_out_at')
+
+
+def test_manager_cannot_open_another_teams_pod(store):
+    store.set_doc('pods','private-pod',{'id':'private-pod','tenant_id':TENANT,'driver_uid':'other-driver','supervisor_uid':'other-supervisor'})
+    store.set_doc('memberships',f'{TENANT}:other-supervisor',{'uid':'other-supervisor','tenant_id':TENANT,'manager_uid':'different-manager'})
+    with pytest.raises(HTTPException) as error:
+        arrivals._pod_for('private-pod',MANAGER)
+    assert error.value.status_code == 403
+    store.set_doc('memberships',f'{TENANT}:other-supervisor',{'uid':'other-supervisor','tenant_id':TENANT,'manager_uid':MANAGER['uid']})
+    assert arrivals._pod_for('private-pod',MANAGER)['id'] == 'private-pod'
+
+
+def test_seal_negations_and_hinglish_are_read_both_ways():
+    cases = {
+        'seal is not broken': 'intact', 'no tampering': 'intact', 'untampered': 'intact', 'intact, not broken': 'intact',
+        "seal isn't broken": 'intact', 'seal theek hai': 'intact', 'seal tooti nahi hai': 'intact',
+        'seal toota hai': 'broken', 'theek nahi hai': 'broken', 'seal was cut': 'broken',
+        'was intact but now broken': 'broken',  # contradictory: a person checks it
+    }
+    for text, expected in cases.items():
+        assert arrivals.normalize_seal(text) == expected, text

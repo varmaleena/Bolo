@@ -27,7 +27,7 @@ The dock workflow also supports driver gate entry, seal checks, supervisor count
 | Documents and records | Goods receipts, inventory views, claim drafts, shortage ledger, manager review PDFs and customer billing workflows |
 | External delivery | Configurable SMTP email, Google Sheets and WhatsApp adapters with delivery status tracking |
 | Connected ERP | Browser-driven receipt entry, recorded skills, Gemini computer-use recovery and a read-only ERP view |
-| Demo console | One screen with sidebar navigation for Driver, Supervisor, Live workspace, Manager and Connected ERP |
+| Demo console | One screen with sidebar navigation for Driver, Supervisor, Manager and Company ERP (read-only, same origin) |
 
 Normal runtime uses persisted records and actual model responses. Unknown or unreadable document fields remain unknown. Demo fixtures are explicitly separated from normal runtime. A prepared claim is not a sent claim: delivery status is tracked independently.
 
@@ -86,6 +86,8 @@ gcloud auth application-default login
 $env:GOOGLE_CLOUD_PROJECT = "your-google-cloud-project"
 $env:BOLO_LIVE_MODELS = "1"
 $env:BOLO_ALLOW_DEMO_DATA = "0"
+$env:BOLO_INTERNAL_ERP = "1"
+$env:BOLO_PUBLIC_DEMO = "1" # Optional isolated judge demo; customer login remains separate.
 $env:BOLO_COOKIE_SECURE = "0" # Local HTTP only. Use secure cookies with HTTPS.
 ```
 
@@ -109,7 +111,7 @@ For frontend hot reload, run the gateway on port `8000` and `npm --prefix web ru
 3. Assign each employee's access role, job role and reporting manager.
 4. Employees accept their invitation using the invited account and choose their preferred language.
 
-Invitations do not send themselves. Share the invitation link through your organization's approved channel. Demo accounts also require valid authentication; the demo console does not bypass access checks.
+Invitations do not send themselves. Share the invitation link through your organization's approved channel. The opt-in public demo uses isolated, expiring server-issued roles without OTP. These roles cannot access customer organizations. See [judge access](docs/judge-access.md).
 
 ## Application routes
 
@@ -121,12 +123,12 @@ Invitations do not send themselves. Share the invitation link through your organ
 | `/manager` | Approvals, review documents and operational oversight |
 | `/organization` | Employee directory, invitations and administration |
 | `/workspace` | Live execution steps and browser evidence |
-| `/erp` | Bolo operational records |
+| `/connected-erp` | Company ERP inside the application; `/erp` is a compatibility alias |
 | `/demo` | Role-based demonstration console |
 | `/health` | Server health |
 | `/api/runtime` | Runtime capability and integration status |
 
-Workspace access depends on the signed-in membership. The demo uses independent authenticated session slots for employee roles; changing a sidebar label does not grant that role's permissions.
+Workspace access depends on the signed-in membership. The public demo uses independent server-issued roles in an isolated workspace; changing a sidebar label never grants access to customer data.
 
 ## Configuration and persistence
 
@@ -134,6 +136,8 @@ Workspace access depends on the signed-in membership. The demo uses independent 
 | --- | --- |
 | `GOOGLE_CLOUD_PROJECT` | Google Cloud project used by model clients |
 | `BOLO_LIVE_MODELS` | Enables live model-backed paths |
+| `BOLO_PUBLIC_DEMO` | Opt-in anonymous, isolated judge workspaces; keep disabled if not needed |
+| `BOLO_INTERNAL_ERP` | Run the private tenant-isolated ERP behind the gateway |
 | `BOLO_ALLOW_DEMO_DATA` | Explicit fixture mode; keep `0` for normal runtime |
 | `BOLO_COOKIE_SECURE` | Secure-cookie flag; use `1` on HTTPS deployments |
 | `BOLO_DATABASE_PATH` | Optional local database path |
@@ -158,6 +162,7 @@ Browser workflow checks run against the development server on port `5173`:
 ```powershell
 python scripts/check_worker_ui.py
 python scripts/check_fresh_delivery.py
+python scripts/check_demo_flow.py
 ```
 
 Tests use isolated fixtures and temporary databases. They cover identity boundaries, workflow validation, approvals, document handling, ERP automation and UI behavior. Live cloud services, real account sign-in and provider delivery need separate acceptance testing with the deployment's configuration.
@@ -182,4 +187,16 @@ docs/            Setup guides, workflow audits and demonstration material
 
 Bolo is an actively developed prototype with SaaS-oriented identity, organization and workflow boundaries. Production adoption requires deployment-specific validation of team permissions, exception handling, provider delivery, durable storage, backup and recovery, monitoring and load behavior. Enterprise SSO, full security review and operational service-level commitments are not established by this repository.
 
-See the [identity and organization guide](docs/identity-and-organizations.md) and [workflow audit](docs/workflow-audit-2026-12-02.md) for implementation details and known limitations.
+See the [identity and organization guide](docs/identity-and-organizations.md) and [receiving workflow](docs/receiving-workflow.md) for implementation details and known limitations.
+
+See [single-origin architecture and challenge alignment](docs/single-origin-readiness.md) for the current stack, verified behavior and remaining deployment/competition evidence.
+
+## Competition and production acceptance
+
+The public demo uses fictional Ramesh (Driver), Suresh (Supervisor) and Priya (Manager), with empty isolated business records. Uploads and confirmed actions create its transactions. Manager → Deliveries → Automation details shows the agent's steps, ERP screenshots, measured demo counts and server voice samples; it does not invent ROI.
+
+Cloud internal ERP requires `ERP_GCS_BUCKET`: private generation-checked snapshots must commit before a mutation is acknowledged. Cloud configuration generation defaults this to the private media bucket. Local development remains file-backed. Real-bucket restore, field acoustics, observed labor/cost trials and authenticated Gemini Enterprise companion publication remain release acceptance items.
+
+Follow [competition acceptance](docs/competition-acceptance.md) for the current evidence, native-audio replay, paired impact report and read-only cloud preflight. Historical scripts are not proof of the current deployment.
+
+The manager now continues from approval into one delivery case: versioned GRN/POD/discrepancy/claim documents, explicit stock disposition, verified ERP stock sync, driver dispute resolution and recovery closure. Technical execution details are optional within the delivery area; the separate Live workspace navigation item was removed. See [receiving workflow](docs/receiving-workflow.md).

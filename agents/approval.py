@@ -1,4 +1,4 @@
-"""ApprovalGate custom ADK BaseAgent and approval resolution handler (SPEC.md sections 5A & 8)."""
+"""ApprovalGate custom ADK BaseAgent and approval resolution handler."""
 
 from __future__ import annotations
 

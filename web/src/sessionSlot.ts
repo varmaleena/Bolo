@@ -2,7 +2,8 @@
 // A panel's slot comes from its frame name (kept across navigations inside that frame) or ?slot=N. The server then
 // reads the matching session cookie; every account still signs in normally. Without a slot nothing changes.
 
-const fromName = /^bolo-slot-([1-4])$/.exec(window.name)?.[1];
+const demoMode = window.name.startsWith("bolo-demo-") || new URLSearchParams(window.location.search).get("demo") === "1";
+const fromName = /^bolo-(?:demo-)?slot-([1-4])$/.exec(window.name)?.[1];
 const fromUrl = new URLSearchParams(window.location.search).get("slot");
 export const sessionSlot: string | null = fromName || (fromUrl && /^[1-4]$/.test(fromUrl) ? fromUrl : null);
 
@@ -15,12 +16,13 @@ export function withSlot(url: string): string {
   const u = new URL(url, window.location.href);
   if (!u.pathname.startsWith("/api/") && !u.pathname.startsWith("/ws/")) return url;
   u.searchParams.set("bolo_slot", sessionSlot);
+  if (demoMode) u.searchParams.set("bolo_demo", "1");
   return u.origin === window.location.origin && url.startsWith("/") ? u.pathname + u.search + u.hash : u.toString();
 }
 
 if (sessionSlot) {
   const slot = sessionSlot;
-  window.name = `bolo-slot-${slot}`;
+  window.name = demoMode ? `bolo-demo-slot-${slot}` : `bolo-slot-${slot}`;
   if (window.top !== window) document.documentElement.classList.add("in-phone-frame");
 
   const nativeFetch = window.fetch.bind(window);
@@ -29,6 +31,7 @@ if (sessionSlot) {
     if (!sameOrigin(url)) return nativeFetch(input, init);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.set("X-Bolo-Slot", slot);
+    if (demoMode) headers.set("X-Bolo-Demo", "1");
     return nativeFetch(input, { ...init, headers });
   };
 
@@ -36,7 +39,7 @@ if (sessionSlot) {
   class SlotWebSocket extends NativeWebSocket {
     constructor(url: string | URL, protocols?: string | string[]) {
       const u = new URL(String(url), window.location.href);
-      if (u.host === window.location.host) u.searchParams.set("bolo_slot", slot);
+      if (u.host === window.location.host) { u.searchParams.set("bolo_slot", slot); if (demoMode) u.searchParams.set("bolo_demo","1"); }
       super(u.toString(), protocols);
     }
   }

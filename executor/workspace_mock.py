@@ -1,7 +1,7 @@
 """Local Playwright-operable mock web UI for Gmail and Google Sheets.
 
 Used in local development and automated acceptance tests when live Workspace
-OAuth credentials are not configured (SPEC.md section 7 & 11).
+OAuth credentials are not configured.
 """
 
 from __future__ import annotations

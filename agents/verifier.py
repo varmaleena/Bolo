@@ -1,4 +1,4 @@
-"""Real Verifier for Bolo (SPEC.md section 5, 5A, 6).
+"""Real Verifier for Bolo.
 
 Captures screenshot + DOM text, checks expected_state, and cross-checks
 ERP/Gmail/Sheets via their read endpoints so verification never trusts one signal.

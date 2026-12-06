@@ -105,9 +105,9 @@ async def management_scenario(browser,role):
     await page.goto('http://127.0.0.1:5173/'+('manager' if role=='manager' else 'organization'))
     if role=='manager':
         await page.get_by_role('button',name='Approvals (0)',exact=True).wait_for()
-        assert await page.get_by_role('heading',name='Delivery documents').count()==0
-        await page.get_by_role('button',name='Documents & billing',exact=True).click()
-        await page.get_by_role('heading',name='Delivery documents').wait_for()
+        assert await page.get_by_role('heading',name='Deliveries').count()==0
+        await page.get_by_role('button',name='Deliveries',exact=True).click()
+        await page.get_by_role('heading',name='Deliveries').wait_for()
     else:
         await page.get_by_role('button',name='People & access',exact=True).wait_for()
         await page.get_by_role('button',name='Business & billing',exact=True).click()

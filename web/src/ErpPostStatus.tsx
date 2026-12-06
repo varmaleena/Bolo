@@ -9,8 +9,27 @@ export default function ErpPostStatus({ taskId }: { taskId: string }) {
     const response = await fetch(`/api/tasks/${taskId}/erp-post`);
     if (response.ok) setState(await response.json());
   };
-  useEffect(() => { load().catch(() => undefined); }, [taskId]);
-  if (!state?.configured) return null;
+  useEffect(() => {
+    let active = true;
+    let loading = false;
+    setState(null);
+    setError("");
+    const refresh = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const response = await fetch(`/api/tasks/${taskId}/erp-post`);
+        if (!response.ok) throw Error("ERP status is unavailable. Please try again.");
+        const next = await response.json();
+        if (active) { setState(next); setError(""); }
+      } catch (e) { if (active) setError((e as Error).message); }
+      finally { loading = false; }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [taskId]);
+  if (!state?.configured) return error ? <p role="alert">{error}</p> : null;
   const retry = async () => {
     setBusy(true); setError("");
     try {
@@ -24,7 +43,7 @@ export default function ErpPostStatus({ taskId }: { taskId: string }) {
   return (
     <section className="erp-post-status" data-testid="erp-post-status">
       <h4>{state.target}</h4>
-      {state.external_gr ? <p>Entered as <strong>{state.external_gr}</strong>{how && ` · ${how}`}{state.duration_ms ? ` · ${(state.duration_ms / 1000).toFixed(1)} s` : ""}</p>
+      {state.status === "voided" ? <p>ERP receipt <strong>{state.external_gr}</strong> was voided.</p> : state.status === "void_pending" ? <p>ERP reversal is pending. Bolo records are voided.</p> : state.status === "cancel_requested" || state.status === "cancelled" ? <p>ERP posting cancelled.</p> : state.status === "posted_unverified" ? <p>Receipt <strong>{state.external_gr}</strong> needs verification in the connected ERP.</p> : state.external_gr ? <p>Entered as <strong>{state.external_gr}</strong>{how && ` · ${how}`}{state.duration_ms ? ` · ${(state.duration_ms / 1000).toFixed(1)} s` : ""}</p>
         : state.status === "running" ? <p>Entering through the ERP screens…</p>
         : state.status === "queued" ? <p>Queued: the ERP browser is entering another receipt first.</p>
         : state.status === "failed" ? <p>Not entered: {state.error}</p>

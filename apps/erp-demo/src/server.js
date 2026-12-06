@@ -5,7 +5,7 @@ const cookieParser = require("cookie-parser");
 const express = require("express");
 const multer = require("multer");
 
-const { DATA_DIR, openDb, queryAll, queryOne, saveDb } = require("./db");
+const { DATA_DIR, openDb, queryAll, queryOne, saveDb, tenantContext } = require("./db");
 const { seed } = require("./seed");
 
 const PORT = Number(process.env.PORT || 3001);
@@ -317,12 +317,86 @@ function renderGoodsReceiptForm({ suppliers, pos, receipts, values = {}, errors 
 
 function createApp() {
   const app = express();
+  // Express 4 does not forward rejected async route handlers by itself.
+  for (const method of ['get','post']) {
+    const register=app[method].bind(app);
+    app[method]=(route,...handlers)=>register(route,...handlers.map(handler=>handler.constructor.name==='AsyncFunction' ? (req,res,next)=>Promise.resolve(handler(req,res,next)).catch(next) : handler));
+  }
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
   app.use(cookieParser());
+  // The private ERP has an empty, independent database for each authenticated Bolo organization.
+  app.use((req,res,next)=>{
+    const match = /^\/tenant\/([a-zA-Z0-9_-]{1,100})(\/.*|$)/.exec(req.url);
+    if (!match) return process.env.BOLO_INTERNAL_ERP_ONLY === "1" && req.path !== "/healthz" ? res.status(404).send("Private ERP. Open it through Bolo.") : next();
+    const tenant = match[1];
+    const prefix = `/tenant/${tenant}`;
+    req.erpTenant = tenant;
+    req.url = match[2] || "/";
+    const send = res.send.bind(res);
+    res.send = body => send(typeof body === "string" ? body.replace(/(href|src|action)="\/(?!\/|tenant\/)/g, `$1="${prefix}/`) : body);
+    const redirect = res.redirect.bind(res);
+    res.redirect = (...args) => { const i=args.length-1; if(typeof args[i]==="string" && args[i].startsWith("/") && !args[i].startsWith(prefix+"/")) args[i]=prefix+args[i]; return redirect(...args); };
+    return tenantContext.run(tenant,next);
+  });
+  // Serialize read/modify/write requests per organization in this instance.
+  const queues=new Map();
+  app.use((req,res,next)=>{
+    if (!req.erpTenant || ['GET','HEAD'].includes(req.method)) return next();
+    const previous=queues.get(req.erpTenant) || Promise.resolve();
+    let release;
+    const current=new Promise(resolve=>{release=resolve;});
+    queues.set(req.erpTenant,current);
+    let finished=false;
+    const finish=()=>{if(finished)return;finished=true;release();if(queues.get(req.erpTenant)===current)queues.delete(req.erpTenant);};
+    res.once('finish',finish);res.once('close',finish);
+    previous.then(()=>{if(!finished)next();});
+  });
+  app.post("/internal/disposition", async (req,res)=>{
+    const expected=process.env.BOLO_INTERNAL_ERP_KEY || "";
+    const supplied=String(req.headers["x-bolo-internal-key"] || "");
+    if(!req.erpTenant || !expected || supplied.length!==expected.length || !crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(supplied))) return res.status(403).json({error:"Private service only"});
+    const db=await openDb(req.erpTenant);
+    try {
+      const receipt=queryOne(db,"SELECT * FROM goods_receipts WHERE gr_number=?",[String(req.body.gr_number||"")]);
+      if(!receipt || receipt.status==='VOIDED')return res.status(409).json({error:"Active receipt required"});
+      const values=['accepted','held','rejected'].map(key=>req.body[key]);
+      const revision=req.body.revision;
+      if(!Number.isInteger(revision)||revision<1)return res.status(422).json({error:"Disposition revision required"});
+      if(revision<(receipt.disposition_revision||0) || revision===receipt.disposition_revision && values.some((n,i)=>n!==[receipt.accepted_qty,receipt.held_qty,receipt.rejected_qty][i]))return res.status(409).json({error:"Newer stock disposition already recorded"});
+      if(values.some(n=>!Number.isInteger(n)||n<0)||values.reduce((a,b)=>a+b,0)!==receipt.cartons_received)return res.status(422).json({error:"Disposition must equal received quantity"});
+      db.run("UPDATE goods_receipts SET accepted_qty=?,held_qty=?,rejected_qty=?,disposition_revision=?,updated_at=? WHERE gr_number=?",[...values,revision,new Date().toISOString(),receipt.gr_number]);
+      await saveDb(db);
+      return res.json({accepted:values[0],held:values[1],rejected:values[2],gr_number:receipt.gr_number});
+    } finally {db.close();}
+  });
+  app.post("/internal/void", async (req,res)=>{
+    const expected=process.env.BOLO_INTERNAL_ERP_KEY || "";
+    const supplied=String(req.headers["x-bolo-internal-key"] || "");
+    if(!req.erpTenant || !expected || supplied.length!==expected.length || !crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(supplied))) return res.status(403).json({error:"Private service only"});
+    const db=await openDb(req.erpTenant);
+    const receipt=queryOne(db,"SELECT * FROM goods_receipts WHERE gr_number=?",[String(req.body.gr_number||"")]);
+    if(!receipt) {db.close();return res.status(404).json({error:"Receipt not found"});}
+    db.run("UPDATE goods_receipts SET status='VOIDED',updated_at=? WHERE gr_number=?",[new Date().toISOString(),receipt.gr_number]);
+    await saveDb(db);db.close();return res.json({gr_number:receipt.gr_number,status:"VOIDED"});
+  });
+  app.post("/internal/catalog", async (req,res)=>{
+    const expected=process.env.BOLO_INTERNAL_ERP_KEY || "";
+    const supplied=String(req.headers["x-bolo-internal-key"] || "");
+    if (!req.erpTenant || !expected || expected.length!==supplied.length || !crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(supplied))) return res.status(403).json({error:"Private service only"});
+    const data=req.body || {};
+    if (!data.supplier || !data.po_ref || !Number.isFinite(Number(data.unit_price)) || Number(data.unit_price)<0) return res.status(422).json({error:"Readable supplier, PO and price are required"});
+    const id="sup-"+crypto.createHash("sha256").update(String(data.supplier).toLowerCase()).digest("hex").slice(0,20);
+    const db=await openDb(req.erpTenant);
+    db.run("INSERT OR IGNORE INTO suppliers (id,code,name,email,city) VALUES (?,?,?,?,?)",[id,id,String(data.supplier),"",""]);
+    const existing=queryOne(db,"SELECT * FROM purchase_orders WHERE po_ref=?",[String(data.po_ref)]);
+    if(existing && (existing.supplier_id !== id || Number(existing.unit_price) !== Number(data.unit_price))) { db.close();return res.status(409).json({error:"The PO supplier or price conflicts with the existing source record"}); }
+    db.run("INSERT OR IGNORE INTO purchase_orders (po_ref,supplier_id,item_name,ordered_qty,unit_price,status) VALUES (?,?,?,?,?,?)",[String(data.po_ref),id,String(data.description||"Uploaded delivery"),Number(data.quantity||0),Number(data.unit_price),"OPEN"]);
+    await saveDb(db);db.close();return res.json({ok:true});
+  });
 
   app.get("/healthz", (_req, res) => {
-    res.json({ status: "ok", service: "erp-demo" });
+    res.json({ status: "ok", service: "erp-demo", tenant_isolation: true, durable_storage: Boolean(process.env.ERP_GCS_BUCKET) });
   });
 
   app.get("/login", (req, res) => {
@@ -391,7 +465,7 @@ function createApp() {
 
   app.get("/purchasing", requireAuth, async (req, res) => {
     const v2 = isV2(req);
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const pos = queryAll(
       db,
       `SELECT p.*, s.name AS supplier_name FROM purchase_orders p
@@ -422,12 +496,12 @@ function createApp() {
 
   app.get("/inventory", requireAuth, async (req, res) => {
     const v2 = isV2(req);
-    const db = await openDb();
-    const items = queryAll(db, "SELECT * FROM inventory ORDER BY sku");
+    const db = await openDb(req.erpTenant);
+    const items = req.erpTenant ? queryAll(db, "SELECT g.po_ref AS sku, COALESCE(p.item_name,g.po_ref) AS item_name, SUM(COALESCE(g.accepted_qty,0)) AS on_hand_qty, SUM(COALESCE(g.held_qty,g.cartons_received)) AS held_qty, SUM(COALESCE(g.rejected_qty,0)) AS rejected_qty, MAX(g.updated_at) AS last_updated FROM goods_receipts g LEFT JOIN purchase_orders p ON p.po_ref=g.po_ref WHERE g.status != 'VOIDED' GROUP BY g.po_ref ORDER BY g.po_ref") : queryAll(db, "SELECT * FROM inventory ORDER BY sku");
     db.close();
     const rows = items
       .map(
-        (i) => `<tr><td>${escapeHtml(i.sku)}</td><td>${escapeHtml(i.item_name)}</td><td>${i.on_hand_qty}</td><td>${escapeHtml(i.last_updated)}</td></tr>`
+        (i) => `<tr><td>${escapeHtml(i.sku)}</td><td>${escapeHtml(i.item_name)}</td><td>${i.on_hand_qty}</td><td>${i.held_qty ?? 0}</td><td>${i.rejected_qty ?? 0}</td><td>${escapeHtml(i.last_updated)}</td></tr>`
       )
       .join("");
     res.send(
@@ -435,14 +509,14 @@ function createApp() {
         title: "Inventory",
         activeNav: "inventory",
         v2,
-        bodyHtml: `<div class="card"><h1>Warehouse Inventory</h1><table><thead><tr><th>SKU</th><th>Item</th><th>On Hand</th><th>Last Updated</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+        bodyHtml: `<div class="card"><h1>Warehouse Inventory</h1><table><thead><tr><th>SKU</th><th>Item</th><th>Available</th><th>Inspection Hold</th><th>Rejected</th><th>Last Updated</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       })
     );
   });
 
   app.get("/suppliers", requireAuth, async (req, res) => {
     const v2 = isV2(req);
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const suppliers = queryAll(db, "SELECT * FROM suppliers ORDER BY code");
     db.close();
     const rows = suppliers
@@ -462,7 +536,7 @@ function createApp() {
 
   app.get("/goods-receipt", requireAuth, async (req, res) => {
     const v2 = isV2(req);
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const suppliers = queryAll(db, "SELECT * FROM suppliers ORDER BY name");
     const pos = queryAll(db, "SELECT * FROM purchase_orders WHERE status = 'OPEN' ORDER BY po_ref");
     const receipts = queryAll(db, "SELECT * FROM goods_receipts ORDER BY gr_number DESC");
@@ -480,7 +554,7 @@ function createApp() {
     const damaged = Number(body.cartons_damaged ?? 0);
     const remarks = String(body.remarks || "").trim();
 
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const suppliers = queryAll(db, "SELECT * FROM suppliers ORDER BY name");
     const pos = queryAll(db, "SELECT * FROM purchase_orders WHERE status = 'OPEN' ORDER BY po_ref");
     const receipts = queryAll(db, "SELECT * FROM goods_receipts ORDER BY gr_number DESC");
@@ -536,8 +610,8 @@ function createApp() {
       db,
       "SELECT gr_number FROM goods_receipts ORDER BY gr_number DESC LIMIT 1"
     );
-    const nextNum = latest ? Number(latest.gr_number.replace("GR-", "")) + 1 : 1042;
-    const grNumber = `GR-${nextNum}`;
+    const nextNum = latest ? Number(latest.gr_number.replace("GR-", "")) + 1 : (req.erpTenant ? 1 : 1042);
+    const grNumber = `GR-${req.erpTenant ? String(nextNum).padStart(6,"0") : nextNum}`;
     const nowIso = new Date().toISOString();
     const attachmentName = req.file ? req.file.originalname : null;
 
@@ -562,7 +636,7 @@ function createApp() {
         nowIso,
       ]
     );
-    saveDb(db);
+    await saveDb(db);
     db.close();
     return res.redirect(`/goods-receipt/${grNumber}${uiQuery(v2)}`);
   });
@@ -570,7 +644,7 @@ function createApp() {
   app.get("/goods-receipt/:grNumber", requireAuth, async (req, res) => {
     const v2 = isV2(req);
     const q = uiQuery(v2);
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const receipt = queryOne(db, "SELECT * FROM goods_receipts WHERE gr_number = ?", [
       req.params.grNumber,
     ]);
@@ -592,6 +666,7 @@ function createApp() {
             <tr><th>PO Reference</th><td id="detail-po">${escapeHtml(receipt.po_ref)}</td></tr>
             <tr><th>${v2 ? "Qty received" : "Cartons received"}</th><td id="detail-received">${receipt.cartons_received}</td></tr>
             <tr><th>Damaged</th><td id="detail-damaged">${receipt.cartons_damaged}</td></tr>
+            <tr><th>Stock disposition</th><td>${receipt.accepted_qty == null ? "Awaiting manager disposition; not available stock" : `Accepted ${receipt.accepted_qty} · held ${receipt.held_qty} · rejected ${receipt.rejected_qty}`}</td></tr>
             <tr><th>Unit Price</th><td>₹${Number(receipt.unit_price).toFixed(2)}</td></tr>
             <tr><th>Estimated Claim Value</th><td>₹${claimEst}</td></tr>
             <tr><th>Attachment</th><td>${escapeHtml(receipt.attachment_name || "None")}</td></tr>
@@ -645,7 +720,7 @@ function createApp() {
     if (!Number.isInteger(received) || received <= 0 || !Number.isInteger(damaged) || damaged < 0 || damaged > received) {
       return res.status(400).send("Invalid amendment values.");
     }
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const receipt = queryOne(db, "SELECT * FROM goods_receipts WHERE gr_number = ?", [
       req.params.grNumber,
     ]);
@@ -657,14 +732,14 @@ function createApp() {
       "UPDATE goods_receipts SET cartons_received = ?, cartons_damaged = ?, remarks = ?, status = 'AMENDED', updated_at = ? WHERE gr_number = ?",
       [received, damaged, remarks, new Date().toISOString(), req.params.grNumber]
     );
-    saveDb(db);
+    await saveDb(db);
     db.close();
     return res.redirect(`/goods-receipt/${req.params.grNumber}${uiQuery(v2)}`);
   });
 
   app.post("/goods-receipt/:grNumber/void", requireAuth, async (req, res) => {
     const v2 = isV2(req);
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const receipt = queryOne(db, "SELECT * FROM goods_receipts WHERE gr_number = ?", [
       req.params.grNumber,
     ]);
@@ -676,14 +751,14 @@ function createApp() {
       "UPDATE goods_receipts SET status = 'VOIDED', updated_at = ? WHERE gr_number = ?",
       [new Date().toISOString(), req.params.grNumber]
     );
-    saveDb(db);
+    await saveDb(db);
     db.close();
     return res.redirect(`/goods-receipt/${req.params.grNumber}${uiQuery(v2)}`);
   });
 
   // Internal read-only endpoint for Verifier cross-check only (not a public agent API)
   app.get("/internal/receipts/:grNumber", async (req, res) => {
-    const db = await openDb();
+    const db = await openDb(req.erpTenant);
     const receipt = queryOne(db, "SELECT * FROM goods_receipts WHERE gr_number = ?", [
       req.params.grNumber,
     ]);
@@ -694,15 +769,19 @@ function createApp() {
     return res.json(receipt);
   });
 
+  app.use((error,req,res,next)=>{
+    console.error('ERP request failed:',error.status || error.code || 'internal');
+    if (res.headersSent) return next(error);
+    res.status(error.status || 503).send('ERP storage is unavailable or changed. Reload and retry; completion has not been confirmed.');
+  });
   return app;
 }
 
 if (require.main === module) {
   (async () => {
     const { DB_PATH } = require("./db");
-    if (!fs.existsSync(DB_PATH)) {
-      await seed();
-    }
+    if (!fs.existsSync(DB_PATH) && process.env.BOLO_ALLOW_DEMO_DATA === "1") await seed();
+    else if (!fs.existsSync(DB_PATH)) { const db=await openDb(); await saveDb(db); db.close(); }
     const app = createApp();
     app.listen(PORT, "127.0.0.1", () => {
       console.log(`Demo ERP listening on http://127.0.0.1:${PORT}`);

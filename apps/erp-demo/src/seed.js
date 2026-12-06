@@ -125,7 +125,7 @@ async function seed() {
     ]
   );
 
-  saveDb(db);
+  await saveDb(db);
   db.close();
 }
 

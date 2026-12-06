@@ -66,6 +66,8 @@ def erp_view_root() -> RedirectResponse:
 @router.get(PREFIX + "/{path:path}")
 async def erp_view(path: str, request: Request) -> Response:
     member = _member(request)
+    if not re.fullmatch(r"(?:goods-receipt(?:/GR-[A-Za-z0-9-]+)?|inventory|suppliers|purchasing)", path):
+        raise HTTPException(404, "ERP view not found")
     conn = connection(member["tenant_id"])
     if not conn["enabled"]:
         raise HTTPException(404, "No company ERP is connected to this organization")
@@ -74,6 +76,7 @@ async def erp_view(path: str, request: Request) -> Response:
         raise HTTPException(400, "Unsupported ERP address")
     query = dict(request.query_params)
     query.pop("bolo_slot", None)
+    query.pop("bolo_demo", None)
     if conn.get("ui_version") == "v2":
         query.setdefault("ui", "v2")
     client = await _client(member["tenant_id"], base)
@@ -87,10 +90,17 @@ async def erp_view(path: str, request: Request) -> Response:
         break
     if resp.status_code in (301, 302, 303, 307):
         location = resp.headers.get("location", "")
+        prefix = urlparse(base).path.rstrip("/")
+        if prefix and location.startswith(prefix + "/"): location = location[len(prefix):]
         return RedirectResponse(PREFIX + location if location.startswith("/") else f"{PREFIX}/goods-receipt")
     kind = resp.headers.get("content-type", "")
     if "text/html" in kind:
-        return HTMLResponse(_rewrite_html(resp.text), status_code=resp.status_code)
+        prefix = urlparse(base).path.rstrip("/")
+        html = resp.text.replace('="' + prefix + '/', '="/') if prefix else resp.text
+        html = _rewrite_html(html)
+        if member.get('demo_sandbox'):
+            html = re.sub(r'(href|src)="(' + re.escape(PREFIX) + r'[^"?]*)([^"]*)"', lambda m: f'{m[1]}="{m[2]}{m[3]}{"&amp;" if "?" in m[3] else "?"}bolo_demo=1&amp;bolo_slot=3"', html)
+        return HTMLResponse(html, status_code=resp.status_code)
     return Response(resp.content, status_code=resp.status_code, media_type=kind or None)
 
 

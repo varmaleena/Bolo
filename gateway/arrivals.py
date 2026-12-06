@@ -60,17 +60,49 @@ def eway_threshold() -> Decimal:
     return Decimal(str(load_policies_config().get("eway_bill_threshold_inr", 50000)))
 
 
+_SEAL_BROKEN = {"broken", "break", "tampered", "tamper", "tampering", "cut", "damaged", "toota", "tuta", "tooti", "tuti", "toot", "phata", "khula"}
+_SEAL_INTACT = {"intact", "ok", "okay", "theek", "thik", "sahi", "sealed", "good", "fine", "proper", "sound"}
+_NEGATE_BEFORE = {"not", "no", "never", "without", "isnt", "wasnt", "na"}
+_NEGATE_AFTER = {"nahi", "nahin", "nai", "na"}
+_NO_SEAL = {"no seal", "none", "unsealed", "no", "without seal", "seal missing", "missing seal", "no seal on it"}
+
+
 def normalize_seal(value: Any) -> str | None:
-    """Map what the agent or form sends to intact / broken / no_seal; anything else is not a seal condition."""
-    text = str(value or "").strip().casefold().replace("-", " ").replace("_", " ")
+    """Map what the agent or form sends to intact / broken / no_seal; anything else is not a seal condition.
+
+    Negation counts both ways: "not broken", "no tampering", "untampered" and "tooti nahi" mean intact; "not intact"
+    and "theek nahi" mean broken. If a sentence says the seal is both fine and broken, it is treated as broken so a
+    person looks at it.
+    """
+    text = re.sub(r"[^a-z\s]", " ", str(value or "").casefold().replace("'", "")).strip()
+    text = re.sub(r"\s+", " ", text)
     if not text:
         return None
-    if text in {"intact", "ok", "theek", "sahi", "sealed", "good"} or "intact" in text:
-        return "intact"
-    if text in {"broken", "tampered", "toota", "tuta", "tooti", "cut", "damaged"} or "broken" in text or "tamper" in text:
-        return "broken"
-    if text in {"no seal", "none", "unsealed", "no"}:
+    if text in _NO_SEAL:
         return "no_seal"
+    words = text.split()
+
+    def negated(i: int) -> bool:
+        return any(w in _NEGATE_BEFORE for w in words[max(0, i - 2):i]) or any(w in _NEGATE_AFTER for w in words[i + 1:i + 3])
+
+    broken = intact = False
+    for i, word in enumerate(words):
+        if word.startswith("un") and (word[2:] in _SEAL_BROKEN):  # untampered, unbroken
+            intact = True
+        elif word in _SEAL_BROKEN:
+            if negated(i):
+                intact = True
+            else:
+                broken = True
+        elif word in _SEAL_INTACT:
+            if negated(i):
+                broken = True
+            else:
+                intact = True
+    if broken:
+        return "broken"
+    if intact:
+        return "intact"
     return None
 
 
@@ -103,8 +135,10 @@ def create_arrival(identity: dict[str, Any], data: dict[str, Any], document: dic
     if len(supplier) > 200 or len(lr_no) > 60:
         raise HTTPException(422, "Supplier or LR number is too long")
     for row in store.query_docs("arrivals", {"tenant_id": tenant}):
-        if row.get("status") == OPEN and row.get("vehicle_no") == vehicle and row.get("lr_no") == lr_no:
-            return row  # the same lorry reported twice
+        if row.get("status") in {OPEN,'unloaded','disputed'} and row.get("vehicle_no") == vehicle and row.get("lr_no") == lr_no:
+            if row.get('driver_uid') and row['driver_uid']!=identity.get('uid'):
+                raise HTTPException(409,'This vehicle and LR were already reported by another driver. Ask the supervisor to verify the entry.')
+            return row  # retrying or reconnecting must not create another entry
     seal_no = str(data.get("seal_no") or document.get("seal_no") or "").strip() or None
     eway = str(data.get("eway_bill_no") or document.get("eway_bill_no") or "").strip() or None
     from gateway.real_workflow import amount
@@ -206,6 +240,7 @@ def routing_sentence(route: dict[str, Any]) -> str:
                      + (f", ₹{route['debit_note_value']}" if route.get("debit_note_value") else "") + ".")
     if route["transporter_claim"]:
         parts.append("Claim draft to the transporter" + (f" {route['transporter'].rstrip('.')}" if route.get("transporter") else "") + ".")
+    if route["debit_note_qty"] or route["transporter_claim"]: parts.append("Responsibility is a draft suggestion; the manager must review the party and claim amount.")
     return " ".join(parts)
 
 
@@ -288,19 +323,30 @@ def acknowledge_pod(pod_id: str, identity: dict[str, Any], decision: str, note: 
         raise HTTPException(403, "Only the driver of this vehicle can sign the proof of delivery")
     if pod["status"] != "awaiting_driver":
         return pod
+    if decision == "disputed" and not str(note or "").strip():
+        raise HTTPException(422, "Explain what needs to be reviewed before disputing the delivery")
     arrival = store.get_doc("arrivals", pod["arrival_id"]) or {}
     at = time.time()
     signed = {**pod, "status": decision, "acknowledged_at": now(), "driver_note": (note or "").strip()[:300] or None}
-    gate_out = {**arrival, "status": "gated_out", "gate_out_at": now(),
+    gate_out = {**arrival, "status": "gated_out" if decision == "accepted" else "disputed",
                 "detention_minutes": round((at - arrival.get("arrived_ts", at)) / 60)}
-    ok = store.atomic_commit(
-        [put("pods", pod_id, signed), put("arrivals", pod["arrival_id"], gate_out),
-         _audit(pod["tenant_id"], pod_id, f"pod.{decision}", identity.get("uid"),
-                {"arrival_id": pod["arrival_id"], "detention_minutes": gate_out["detention_minutes"], "note": signed["driver_note"]})],
-        [check("pods", pod_id, {"status": "awaiting_driver"})],
-    )
+    if decision == "accepted":
+        gate_out["gate_out_at"] = now()
+    from gateway.delivery_case import ensure_case,packet
+    task=store.get_doc('tasks',pod['task_id'])
+    case=ensure_case(task) if task else None
+    writes=[put("pods", pod_id, signed), put("arrivals", pod["arrival_id"], gate_out),
+            _audit(pod["tenant_id"], pod_id, f"pod.{decision}", identity.get("uid"),
+                   {"arrival_id": pod["arrival_id"], "detention_minutes": gate_out["detention_minutes"], "note": signed["driver_note"]})]
+    fences=[check("pods",pod_id,{"status":"awaiting_driver"})]
+    if case:
+        changed={**case,'revision':case['revision']+1,'history':[*case['history'],{'event':'driver_'+decision,'actor':identity['uid'],'at':now(),'note':signed['driver_note']}]}
+        snapshot=packet(task,changed);snapshot['pod']=signed
+        writes.extend([put('delivery_cases',task['task_id'],changed),put('delivery_packets',snapshot['id'],snapshot)])
+        fences.append(check('delivery_cases',task['task_id'],{'revision':case['revision']}))
+    ok=store.atomic_commit(writes,fences)
     if not ok:
-        return store.get_doc("pods", pod_id) or signed
+        raise HTTPException(409,"Delivery changed while signing. Review it and try again.")
     return {**signed, "detention_minutes": gate_out["detention_minutes"]}
 
 
@@ -367,11 +413,12 @@ async def post_arrival(data: dict[str, Any], request: Request) -> dict[str, Any]
     document = None
     if data.get("document_id"):
         document = get_store().get_doc("documents", str(data["document_id"]))
-        if not document or document.get("tenant_id") not in {member["tenant_id"], None}:
+        from gateway.identity import can_access_record
+        if not document or document.get("tenant_id") != member["tenant_id"] or not can_access_record(member, document):
             raise HTTPException(404, "Document not found")
     result = create_arrival(member, data, document)
     if result.get("needs_clarification"):
-        raise HTTPException(422, result["question"])
+        raise HTTPException(422, result["question"], headers={'X-Bolo-Missing-Field':result['missing_field']})
     await _broadcast({"type": "arrival", "tenant_id": member["tenant_id"], "arrival": result})
     await announce_to_dock(result)
     return result
@@ -381,7 +428,7 @@ async def post_arrival(data: dict[str, Any], request: Request) -> dict[str, Any]
 def list_arrivals(request: Request, scope: str = "open") -> list[dict[str, Any]]:
     member = _identity(request)
     rows = get_store().query_docs("arrivals", {"tenant_id": member["tenant_id"]})
-    if scope == "mine":
+    if scope == "mine" or member.get("job_role") == "Driver" and member.get("access_role") == "employee":
         rows = [r for r in rows if r.get("driver_uid") == member.get("uid")]
     elif scope == "open":
         rows = [r for r in rows if r.get("status") == OPEN]
@@ -403,8 +450,10 @@ def _pod_for(pod_id: str, member: dict[str, Any]) -> dict[str, Any]:
     if not pod or pod.get("tenant_id") != member["tenant_id"]:
         raise HTTPException(404, "Proof of delivery not found")
     involved = member.get("uid") in {pod.get("driver_uid"), pod.get("supervisor_uid")}
-    if not involved and member.get("access_role") not in {"manager", "admin", "owner"}:
-        raise HTTPException(403, "Not your delivery")
+    if not involved:
+        from gateway.identity import can_access_record
+        if member.get("access_role") not in {"admin", "owner"} and not can_access_record(member, {"created_by": pod.get("supervisor_uid")}):
+            raise HTTPException(403, "Not your delivery")
     return pod
 
 
@@ -416,7 +465,14 @@ def get_pod(pod_id: str, request: Request) -> dict[str, Any]:
 @router.get("/api/pods/{pod_id}/pdf")
 def get_pod_pdf(pod_id: str, request: Request) -> Response:
     pod = _pod_for(pod_id, _identity(request))
-    return Response(render_pod_pdf(pod), media_type="application/pdf",
+    task=get_store().get_doc('tasks',pod['task_id'])
+    if task:
+        from gateway.delivery_case import ensure_case,packet
+        from gateway.receiving_pdf import render_packet_document
+        state=ensure_case(task);snapshot=packet(task,state);snapshot['pod']=pod
+        content=render_packet_document(snapshot,'pod')
+    else: content=render_pod_pdf(pod)
+    return Response(content, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{pod_id}.pdf"'})
 
 

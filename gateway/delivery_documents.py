@@ -62,7 +62,7 @@ def list_review_documents(tenant_id: str):
     return result
 
 
-def document_styles():
+def document_styles(font_size=9, leading=14, space_after=5):
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
@@ -74,7 +74,7 @@ def document_styles():
                 pdfmetrics.registerFont(TTFont("BoloDocument", candidate, subfontIndex=0))
             font = "BoloDocument"
             break
-    body = ParagraphStyle("body", fontName=font, fontSize=9, leading=14, spaceAfter=5, shaping=True)
+    body = ParagraphStyle("body", fontName=font, fontSize=font_size, leading=leading, spaceAfter=space_after, shaping=True)
     heading = ParagraphStyle("heading", parent=body, fontName="Helvetica-Bold", fontSize=19, leading=25, spaceAfter=12)
     section = ParagraphStyle("section", parent=body, fontName="Helvetica-Bold", fontSize=11, spaceBefore=14, spaceAfter=8)
     scripts = {}
@@ -99,84 +99,11 @@ def document_styles():
 
 
 def render_review_pdf(record, task):
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
-    p,heading,section=document_styles()
-    output = BytesIO()
-    doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=40, rightMargin=40, topMargin=38, bottomMargin=42)
-    ent = task["entities"]
-    source = record.get("source_document") or {}
-    expected = source.get("invoice_qty")
-    received, damaged = ent["cartons_received"], ent["cartons_damaged"]
-    shortage = max(float(expected) - received, 0) if expected is not None else None
-    title = "DAMAGE CLAIM DRAFT" if damaged else "DELIVERY RECONCILIATION"
-    story = [Paragraph(title, heading), p(record.get("organization") or source.get("buyer") or "Bolo"),
-             p(f"Reference: {record['id']} | Status: {task['status'].replace('_', ' ')}"),
-             p(f"Prepared: {record['created_at']}"),
-             p("Manager review document. This is not a newly issued supplier tax invoice. External delivery status is tracked separately in Bolo.")]
-    def table(rows, widths=None, header=False):
-        result = Table([[p(cell) for cell in row] for row in rows], colWidths=widths, repeatRows=1 if header else 0, splitInRow=1, hAlign="LEFT")
-        result.setStyle(TableStyle([("VALIGN", (0,0),(-1,-1),"TOP"), ("BOTTOMPADDING",(0,0),(-1,-1),8), ("TOPPADDING",(0,0),(-1,-1),7), ("LINEBELOW",(0,0),(-1,-1),.4,colors.HexColor("#dddddf")), *(([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#f2f2f4"))]) if header else [])]))
-        return result
-    if ent.get('operational_details'):
-        from gateway.role_workflows import LABELS
-        rows=[[LABELS[key][0],str(value)] for key,value in ent['operational_details'].items()]
-        story += [Paragraph(task.get('job_role') or 'Operational details',section),table(rows,[200,315])]
-    story += [Paragraph("Source document", section), table([
-        ["Supplier", ent["supplier"], "Customer", source.get("buyer") or record.get("organization")],
-        ["Challan", source.get("challan_no"), "Invoice", source.get("invoice_no")],
-        ["Purchase order", ent.get("po_ref"), "Document date", source.get("invoice_date")],
-        ["Location", source.get("location"), "Vehicle / transport", " / ".join(str(v) for v in (source.get("vehicle_no"), source.get("transport_mode")) if v) or None],
-        ["Supplier email",source.get('supplier_email'),"Job role",task.get('job_role')],
-    ], [75,181,75,184])]
-    if source.get("items"):
-        rows = [["Source item", "Quantity", "Unit", "Unit price", "Line value"]]
-        for item in source["items"]:
-            attributes='; '.join(f'{key.replace("_"," ")}: {value}' for key,value in item.items() if key not in {'description','qty','quantity','unit','unit_price','total_amount'} and value is not None)
-            description=str(item.get('description') or '')+(' | '+attributes if attributes else '')
-            rows.append([description, item.get("qty", item.get("quantity")), item.get("unit"), item.get("unit_price"), item.get("total_amount")])
-        story += [Paragraph("Items as printed on the uploaded document", section), table(rows,[225,60,65,80,85],True)]
-    if ent.get('items'):
-        rows=[['Confirmed item','Received','Damaged','Unit','Unit value','Claim value']]
-        for item in ent['items']: rows.append([item.get('description'),item['received'],item['damaged'],item.get('unit'),item.get('unit_price'),item.get('claim_amount')])
-        story += [Paragraph('Confirmed item-level calculation',section),table(rows,[175,55,60,65,80,80],True)]
-    story += [Paragraph("Confirmed delivery scenario", section), table([
-        ["Document quantity", expected, "Actually received", received],
-        ["Damaged", damaged, "Usable", received-damaged],
-        ["Shortage against document", shortage, "Claim unit value", task.get("unit_price")],
-        ["Damage claim", f"{task.get('currency') or ''} {task['claim_inr']:,.2f}", "Receipt", task.get("gr_number")],
-    ],[125,131,125,134])]
-    if shortage:
-        story.append(p("Shortage is shown separately and is not added to the damage claim. Manager verification is required before any additional financial charge."))
-    source_money = [[key.replace("_", " ").title(), source[key]] for key in ("currency","subtotal","tax_amount","total_amount") if source.get(key) is not None]
-    if source_money:
-        story += [Paragraph("Original document values",section),table(source_money,[200,315])]
-    if task.get("damage_photo_uri"):
-        uri = task["damage_photo_uri"]
-        from gateway.evidence import evidence_record,media_name
-        from gateway.identity import current_identity
-        evidence=evidence_record(uri,task['tenant_id'],task.get('created_by'),current_identity.get())
-        if evidence:
-            upload_root = Path(__file__).resolve().parents[1] / "artifacts/uploads"
-            from gateway.storage import MediaStorage,MediaStorageError
-            try: image_path=MediaStorage(upload_root).local_path(media_name(evidence),evidence.get('sha256')).resolve()
-            except (MediaStorageError,FileNotFoundError) as exc: raise HTTPException(503,'Damage evidence could not be retrieved. Please retry.') from exc
-            if image_path.is_relative_to(upload_root.resolve()) and image_path.exists():
-                image = Image(str(image_path))
-                scale = min(515/image.imageWidth,210/image.imageHeight)
-                image.drawWidth, image.drawHeight = image.imageWidth*scale,image.imageHeight*scale
-                story += [Paragraph("Uploaded damage evidence",section),image]
-    story += [Spacer(1,18), p("Reviewed by: ________________________     Date: ________________________")]
-    def footer(canvas, document):
-        canvas.setFont("Helvetica",8)
-        canvas.drawString(40,25,record["id"])
-        canvas.drawRightString(A4[0]-40,25,f"Page {document.page}")
-    doc.build(story,onFirstPage=footer,onLaterPages=footer)
-    return output.getvalue()
+    from gateway.delivery_case import ensure_case,default_case,packet
+    from gateway.receiving_pdf import render_packet_document
+    state=ensure_case(task) if task['status']=='done' else default_case(task)
+    snapshot=packet(task,state)
+    return render_packet_document(snapshot,'discrepancy')
 
 
 @router.get("/api/tasks/{task_id}/document.pdf")

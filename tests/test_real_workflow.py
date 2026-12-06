@@ -97,7 +97,8 @@ def test_challan_confirmation_generates_review_pdf_without_reissuing_invoice(rea
     task=real_store.get_doc('tasks',preview['task_id'])
     pdf=render_review_pdf(record,task)
     reader=PdfReader(BytesIO(pdf));text=' '.join(page.extract_text() for page in reader.pages)
-    assert 'DAMAGE CLAIM DRAFT' in text and 'DC-001' in text and 'Stationery' in text
+    assert 'DELIVERY DISCREPANCY REPORT' in text and 'DC-001' in text and 'Stationery' in text
+    assert 'Original supplier tax invoice is retained separately' in text
     assert task['claim_inr']==1500 and len(real_store.query_docs('review_documents'))==1
     assert '10,000' not in str(task['claim_inr'])
     asyncio.run(real_workflow.confirm_task(task,'yes',emit))

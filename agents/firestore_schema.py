@@ -1,4 +1,4 @@
-"""Firestore collection constants and local in-memory fallback (SPEC.md sections 8 & 14.4)."""
+"""Firestore collection constants and local in-memory fallback."""
 
 from __future__ import annotations
 

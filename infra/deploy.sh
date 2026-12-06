@@ -38,6 +38,10 @@ done
 # Private media access is scoped to the configured bucket.
 gcloud storage buckets add-iam-policy-binding "gs://${GCS_BUCKET}" --member "serviceAccount:${SA}" --role roles/storage.objectUser >/dev/null
 
+if [ -n "${ERP_GCS_BUCKET:-}" ] && [ "${ERP_GCS_BUCKET}" != "${GCS_BUCKET}" ]; then
+  gcloud storage buckets add-iam-policy-binding "gs://${ERP_GCS_BUCKET}" --member "serviceAccount:${SA}" --role roles/storage.objectUser >/dev/null
+fi
+
 # Optional delivery credentials are references to existing Secret Manager secrets, never public env-file values.
 DELIVERY_FLAGS=()
 if [ -n "${BOLO_DELIVERY_SECRETS:-}" ]; then

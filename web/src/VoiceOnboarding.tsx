@@ -59,7 +59,7 @@ export default function VoiceOnboarding({ language, onLanguage, onComplete }: { 
       if (generation.current !== version) return;
       if (event.type === "agent_ready") {
         setError(previous => previous === "mic" ? previous : null);
-        if (!event.resumed) connection.sendContext(`Begin setup now. Greet in ${chosen} and ask my name. Ask only one question at a time. All speech must be in ${chosen}.`);
+        if (!event.resumed) connection.sendContext(`Begin setup now as Bolo. Greet the human in ${chosen} and ask the human user's name. Ask only one question at a time. All speech must be in ${chosen}.`);
       }
       if (event.type === "output_transcript") {
         const fresh = turnComplete.current;

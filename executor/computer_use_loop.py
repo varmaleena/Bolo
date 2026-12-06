@@ -1,4 +1,4 @@
-"""Gemini computer-use fallback loop and skill-learning saver (SPEC.md section 6).
+"""Gemini computer-use fallback loop and skill-learning saver.
 
 Live mode (BOLO_LIVE_MODELS=1): the Gemini computer-use model sees a screenshot of the real page and returns UI
 actions (click, type, key, scroll, navigate). Playwright executes each action, takes a new screenshot and sends it
@@ -417,6 +417,11 @@ async def _run_gemini_loop(
             config = config.model_copy(update={"thinking_config": None})
             resp = await _generate_with_retry(client, model_id, contents, config, turn_timeout)
         model_ms = int((time.perf_counter() - t0) * 1000)
+        try:
+            from gateway.competition_evidence import record_model_usage
+            await asyncio.to_thread(record_model_usage, "computer_use", model_id, getattr(resp, "usage_metadata", None), tenant_id)
+        except Exception:
+            log.warning("Could not record computer-use token usage", exc_info=True)
         candidate = resp.candidates[0]
         contents.append(candidate.content)
         calls = [p.function_call for p in (candidate.content.parts or []) if p.function_call]

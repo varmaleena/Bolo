@@ -886,3 +886,14 @@ html.in-phone-frame ::-webkit-scrollbar { display: none; }
 .home-demo-card > span:last-child { margin-left: auto; font-size: 18px; }
 .home-demo-card:hover { background: #18181b; }
 .home-demo-dot { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.2); flex: none; }
+
+/* Operational progress in the demo activity view. */
+.workspace-summary { display: flex; flex-wrap: wrap; gap: 12px; }
+.workspace-summary > div { display: flex; flex-direction: column; gap: 6px; min-width: 170px; padding: 14px 18px; border: 1px solid #e4e4e7; border-radius: 16px; background: rgba(255,255,255,.78); }
+.workspace-summary span { color: #71717a; font-size: 12px; }
+.workspace-summary strong { color: #18181b; font-size: 15px; font-weight: 600; }
+.demo-dot.error, .demo-dot.wrong_role { background: #f59e0b; }
+
+.receiving-count-input { width: 64px; height: 32px; border: 1px solid #e4e4e7; border-radius: 9px; background: #fff; text-align: center; font: inherit; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
+.receiving-count-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.receiving-count-input:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; }

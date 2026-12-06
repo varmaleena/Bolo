@@ -42,6 +42,8 @@ export class LiveAgent {
   // Off screen on the demo console: no listening and no voice, so two phones never answer the same speech.
   private background = false;
   private micWanted = false;
+  // Bolo spoke while this phone was off screen, so nobody heard it (for example the POD announcement).
+  private missedReply = false;
   constructor(private opts: LiveAgentOptions) {}
 
   get isConnected() {
@@ -80,21 +82,22 @@ export class LiveAgent {
   }
 
   /** Start listening (needs a user gesture for audio playback and mic permission). */
+  private micStarting = false;
   async enableMic() {
     if (this.background) { this.micWanted = true; return; }
-    if (!this.ws) await this.connect();
-    if (this.ctx && this.ctx.state === "suspended") await this.ctx.resume();
-    if (this.proc) return;
+    if (this.micStarting || this.proc) return;
+    this.micStarting = true;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      });
+      if (!this.ws) await this.connect();
+      if (this.ctx?.state === "suspended") await this.ctx.resume();
+      const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+      if (this.background || !this.ws || !this.ctx) { stream.getTracks().forEach(track=>track.stop()); return; }
+      this.stream = stream;
       this.startMic();
     } catch {
-      // No mic (permission denied or none present): keep the conversation going with typed input and Bolo's voice.
       this.stream = null;
-      this.opts.onEvent({ type: "mic_unavailable" });
-    }
+      this.opts.onEvent({type:"mic_unavailable"});
+    } finally { this.micStarting = false; }
   }
 
   disableMic() {
@@ -120,7 +123,23 @@ export class LiveAgent {
     } else {
       this.background = false;
       if (this.micWanted) void this.enableMic();
+      if (this.missedReply && this.connected) { this.missedReply = false; this.opts.onEvent({ type: "missed_reply" }); }
     }
+  }
+
+  /** Reopen the Gemini session in another language, keeping the mic and speaker running so the new greeting plays at once. */
+  async switchLanguage(language: string) {
+    if (this.opts.language === language && this.ws) return;
+    this.clearReply();this.awaitingReply=false;
+    const previous=this.ws;
+    this.ws=null;
+    previous?.close();
+    this.stopPlayback();
+    this.connected=false;
+    this.emitState();
+    this.opts={...this.opts,language};
+    if (this.ctx?.state === "suspended") this.ctx.resume().catch(() => undefined);
+    await this.connect();
   }
 
   async restartEntry(sessionId: string) {
@@ -238,6 +257,7 @@ export class LiveAgent {
       return;
     }
     if (e.type === "audio_pcm24") {
+      if (this.background) this.missedReply = true;
       this.clearReply();
       const sinceSpeech = this.lastSpeechAt !== null ? performance.now() - this.lastSpeechAt : 0;
       // Under 150 ms is leftover audio from an interrupted reply, not a new answer.

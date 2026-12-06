@@ -1,4 +1,4 @@
-"""Pydantic contracts for Bolo agents (SPEC.md section 5)."""
+"""Pydantic contracts for Bolo agents."""
 
 from typing import Any, Literal
 from pydantic import BaseModel, Field

@@ -1,4 +1,4 @@
-"""A2A AgentCard and Gemini Enterprise integration endpoints (SPEC.md section 8)."""
+"""A2A AgentCard and Gemini Enterprise integration endpoints."""
 
 from __future__ import annotations
 
@@ -21,22 +21,22 @@ def build_bolo_agent_card(base_url: str = "http://127.0.0.1:8000") -> AgentCard:
     return AgentCard(
         name="Bolo Warehouse Assistant",
         description=(
-            "Voice-driven Hinglish/Tamil/English agent that executes goods receipts, "
-            "damage claims, manager approvals, and shortage logging across ERP, Gmail, and Sheets."
+            "Read-only text companion for Bolo's warehouse audit and supplier scorecards. "
+            "Native audio workflows run in the Bolo application, not through this text interface."
         ),
         supported_interfaces=[
             AgentInterface(url=f"{base_url.rstrip('/')}/a2a", protocol_binding="JSONRPC")
         ],
         version="1.0.0",
-        capabilities=AgentCapabilities(streaming=True, push_notifications=True),
+        capabilities=AgentCapabilities(streaming=False, push_notifications=False),
         default_input_modes=["text/plain", "application/json"],
         default_output_modes=["text/plain", "application/json"],
         skills=[
             AgentSkill(
-                id="goods_receipt_claim",
-                name="Goods Receipt & Damage Claim",
-                description="Create ERP goods receipt, draft/send supplier claim email, log to Sheets.",
-                tags=["warehouse", "erp", "gmail", "sheets"],
+                id="supplier_scorecard",
+                name="Supplier Scorecard",
+                description="Read recorded supplier damage scorecards without executing transactions.",
+                tags=["warehouse", "audit", "insights"],
             ),
             AgentSkill(
                 id="audit_by_asking",

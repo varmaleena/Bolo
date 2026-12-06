@@ -177,6 +177,9 @@ def send_external(row,task):
     config=store.get_doc('delivery_settings',row['tenant_id']) or {}
     channel=row['channel']
     if not config.get(channel+'_enabled'): raise ValueError('Organization delivery channel is disabled')
+    if row.get('claim_id'):
+        from gateway.delivery_case import send_claim_external
+        return send_claim_external(row,task,member)
     billing=None
     if row.get('invoice_id'):
         billing=store.get_doc('invoices',row['invoice_id'])
@@ -274,7 +277,10 @@ def process_one(row):
         else:
             # A timeout can happen after provider acceptance; retain it for explicit reconciliation.
             update={'status':'uncertain','error':'Provider outcome could not be verified. Check the provider before retrying.'}
-    store.conditional_update('notification_outbox',row['id'],{'status':'sending','lease_token':token},update)
+    saved=store.conditional_update('notification_outbox',row['id'],{'status':'sending','lease_token':token},update)
+    if saved and row.get('claim_id'):
+        from gateway.delivery_case import record_claim_dispatch
+        record_claim_dispatch(row,update)
 
 
 async def run_worker(stop):

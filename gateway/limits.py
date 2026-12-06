@@ -1,10 +1,35 @@
 """Database-backed model request budgets and renewable live connection slots."""
 import hashlib
+import ipaddress
+import os
 import time
 import uuid
 from fastapi import HTTPException
 from agents.firestore_schema import get_store
 from agents.transactions import put,check
+
+
+def client_address(scope) -> str:
+    """The visitor's address for per-visitor limits.
+
+    On Cloud Run every request reaches the app from Google's front end, so the socket address is the same for everyone.
+    The front end appends the real client address to X-Forwarded-For; anything a client sends itself comes earlier in
+    the header, so the right-most public address is the one that cannot be forged. Locally the socket address is used.
+    """
+    peer = str((scope.get('client') or ('unknown',))[0])
+    if not os.getenv('K_SERVICE'):
+        return peer
+    forwarded = ''
+    for name, value in scope.get('headers') or []:
+        if name.lower() == b'x-forwarded-for':
+            forwarded = value.decode('latin-1')
+    for candidate in reversed([part.strip() for part in forwarded.split(',') if part.strip()]):
+        try:
+            if ipaddress.ip_address(candidate).is_global:
+                return candidate
+        except ValueError:
+            continue
+    return peer
 
 
 def consume(subject,bucket,limit,window=60):

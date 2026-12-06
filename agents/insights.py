@@ -1,4 +1,4 @@
-"""Insights ADK LlmAgent for Gemini Enterprise audit-by-asking (SPEC.md sections 5A & 8)."""
+"""Insights ADK LlmAgent for Gemini Enterprise audit-by-asking."""
 
 from __future__ import annotations
 

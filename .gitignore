@@ -15,6 +15,5 @@ apps/erp-demo/data/
 eval/audio/tts_cache/
 
 # Local tooling and secrets
-.claude/
 .env
 *.env

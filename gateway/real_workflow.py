@@ -202,6 +202,8 @@ def create_task(data,document=None):
     if data.get('_request_key'):
         entry=store.get_doc('voice_drafts',data['_request_key'])
         if entry and entry.get('closed'): raise HTTPException(409,'This entry was closed. Start a new entry.')
+        if entry and entry.get('task_id') and entry['task_id'] != tid and store.get_doc('tasks',entry['task_id']):
+            raise HTTPException(409,'This entry already has a preview. Correct it or start a new entry.')
         active_source=(entry or {}).get('challan') or {}
         if active_source.get('analysis_id') and active_source['analysis_id']!=document.get('analysis_id'):
             raise HTTPException(409,'The source document changed. Read the new challan before preparing a preview.')
@@ -299,6 +301,8 @@ async def execute_task(task,emit):
         pod=pod_writes(complete,complete['gr_number'])
         if pod: complete['pod_id']=pod[0]['id']
         writes.extend(pod)
+        from gateway.delivery_case import initial_writes
+        writes.extend(initial_writes(complete,pod[0]['data'] if pod else None))
         from gateway.notifications import event_writes
         writes.extend(event_writes(complete,'completed'))
         writes.extend(event_writes(complete,'completed',manager=True))
@@ -377,13 +381,26 @@ def undo_task(task):
             raise HTTPException(409,'Issue a credit note for the customer invoice before undoing this delivery.')
         if not current: raise HTTPException(404,'Delivery not found')
         if current['status']=='undone': return outcome(current)
-        writes=[put('tasks',tid,{**current,'status':'undone','voided_at':now()}),audit(current,'erp.delivery_voided')]
+        case=store.get_doc('delivery_cases',tid)
+        pod=(store.get_doc('pods',current['pod_id']) or {}) if current.get('pod_id') else {}
+        if case and (case.get('closed_at') or any(row.get('status') in {'queued','submitted','sent','acknowledged','part_settled','settled'} for row in case.get('claims',[]))) or pod.get('status') in {'accepted','manager_resolved'}:
+            raise HTTPException(409,'This delivery has downstream acknowledgment or recovery decisions. Do not void it through quick undo; retain its audit record and arrange an authorized reversal.')
+        posting=current.get('erp_post') or {}
+        if posting.get('external_gr') or posting.get('status') in {'pending','running','queued'}:
+            from gateway.erp_connector import connection
+            if not connection(current['tenant_id']).get('internal'):
+                raise HTTPException(409,'This delivery has an external ERP posting. Reverse it in the connected system before undoing Bolo records.')
+        changed={**current,'status':'undone','voided_at':now()}
+        if posting: changed['erp_post']={**posting,'status':'void_pending' if posting.get('external_gr') else 'cancel_requested'}
+        writes=[put('tasks',tid,changed),audit(current,'erp.delivery_voided')]
         for collection in ('erp_receipts','erp_claims','erp_ledger','erp_debit_notes','pods'):
             for row in store.query_docs(collection,{'task_id':tid}): writes.append(put(collection,row['id'],{**row,'status':'voided','voided_at':now()}))
         for approval in store.query_docs('approvals',{'task_id':tid,'status':'pending'}): writes.append(put('approvals',approval['id'],{**approval,'status':'cancelled','reason':'Delivery undone.'}))
         job=store.get_doc('workflow_jobs',tid)
         if job: writes.append(put('workflow_jobs',tid,{**job,'status':'cancelled','lease_until':0}))
-        if store.atomic_commit(writes,[check('tasks',tid,{'status':current['status'],'plan.version':current['plan']['version'],'billing_revision':current.get('billing_revision')})]):
+        fences=[check('tasks',tid,{'status':current['status'],'plan.version':current['plan']['version'],'billing_revision':current.get('billing_revision')})]
+        if case: fences.append(check('delivery_cases',tid,{'revision':case['revision']}))
+        if store.atomic_commit(writes,fences):
             return {'task_id':tid,'status':'undone','detail':'Delivery records were voided and queued work was cancelled.'}
     raise HTTPException(409,'Delivery is changing. Retry undo.')
 
@@ -418,7 +435,14 @@ def erp_data(tenant_id='workspace'):
     inventory={};totals={}
     for receipt in rows('erp_receipts'):
         if receipt.get('status')=='voided' or receipt.get('direction','inbound')!='inbound': continue
-        supplier=receipt['supplier'];total=totals.setdefault(supplier,{'id':supplier,'supplier':supplier,'received':0,'damaged':0,'usable':0})
+        supplier=receipt['supplier'];total=totals.setdefault(supplier,{'id':supplier,'supplier':supplier,'received':0,'damaged':0,'usable':0,'available':0,'held':0,'rejected':0})
+        case=store.get_doc('delivery_cases',receipt.get('task_id','')) or {}
+        disposition=case.get('stock') or {}
+        confirmed=disposition.get('confirmed',False) and case.get('inventory_sync',{}).get('status')=='synced'
+        available=disposition.get('accepted',0) if confirmed else 0
+        held=disposition.get('held',0) if confirmed else receipt['received']
+        rejected=disposition.get('rejected',0) if confirmed else 0
+        total['available']+=available;total['held']+=held;total['rejected']+=rejected
         for key,value in [('received',receipt['received']),('damaged',receipt['damaged']),('usable',receipt['received']-receipt['damaged'])]: total[key]+=value
         for item in receipt.get('items',[]):
             description=item.get('description') or ''
@@ -426,7 +450,11 @@ def erp_data(tenant_id='workspace'):
             product=str(item.get('sku') or description).strip().casefold();unit=item.get('unit') or 'Units'
             location=receipt.get('location') or ''
             identifier=hashlib.sha256((supplier+'|'+product+'|'+unit+'|'+location).encode()).hexdigest()[:24]
-            row=inventory.setdefault(identifier,{'id':identifier,'supplier':supplier,'sku':item.get('sku'),'description':description,'unit':unit,'location':location,'received':0,'damaged':0,'usable':0,'status':'recorded'})
+            row=inventory.setdefault(identifier,{'id':identifier,'supplier':supplier,'sku':item.get('sku'),'description':description,'unit':unit,'location':location,'received':0,'damaged':0,'usable':0,'available':0,'held':0,'rejected':0,'status':'recorded'})
             row['received']+=item['received'];row['damaged']+=item['damaged'];row['usable']+=item['received']-item['damaged']
+            if len(receipt.get('items',[]))==1:
+                row['available']+=available;row['held']+=held;row['rejected']+=rejected
+            else:
+                row['held']+=item['received'];row['status']='item_disposition_required'
     from gateway.evidence import public_document
     return {'inventory':list(inventory.values()),'receiving_totals':list(totals.values()),'documents':[public_document(row) for row in rows('documents')],'receipts':rows('erp_receipts'),'claims':rows('erp_claims'),'ledger':rows('erp_ledger'),'email_connected':False,'sheets_connected':False,'source':'first_party_erp'}

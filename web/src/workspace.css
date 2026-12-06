@@ -398,6 +398,7 @@ button.ws-tab.active { background: var(--surface); }
 
 .voice-status-line { display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border);font-size:12px;line-height:1.6;min-height:42px;flex-shrink:0;background:var(--surface); }
 .voice-status-line button { margin-left:auto;min-height:32px;font-size:11px;padding:5px 10px; }
+.voice-latency { margin-left:auto;padding:2px 8px;border-radius:999px;background:var(--surface-2,#eef2f7);color:var(--text-2,#475569);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap; }
 .voice-status-dot { width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0; }
 .voice-status-line[data-voice-state="listening"] .voice-status-dot,.voice-status-line[data-voice-state="speaking"] .voice-status-dot { background:var(--ink); }
 .voice-status-line[data-voice-state="thinking"] .voice-status-dot { animation:voice-wait 1.3s ease-in-out infinite; }
@@ -538,3 +539,15 @@ button.ws-tab.active { background: var(--surface); }
   .dock-pod { background: transparent; border-color: #3f3f46; }
   .dock-form input { background: transparent; color: inherit; border-color: #3f3f46; }
 }
+
+/* Chat items keep their full height; the chat scrolls instead of squashing cards (e.g. the welcome card's start button). */
+.iphone-chat > * { flex-shrink: 0; }
+
+/* Public demo: one-tap fictional sample challan on the driver phone. */
+.sample-challan { display:flex; gap:12px; align-items:flex-start; padding:14px; border:1px dashed var(--border); border-radius:16px; background:var(--surface); }
+.sample-challan img { width:56px; height:76px; object-fit:cover; object-position:top; border:1px solid var(--border); border-radius:6px; flex-shrink:0; background:#fff; }
+.sample-challan strong { display:block; font-size:14px; }
+.sample-challan p { margin:4px 0 10px; font-size:12px; line-height:1.6; color:var(--muted); }
+.sample-challan-actions { display:flex; align-items:center; gap:14px; }
+.sample-challan-actions .btn-primary { min-height:38px; padding:8px 14px; font-size:13px; }
+.sample-challan-actions a { font-size:13px; }

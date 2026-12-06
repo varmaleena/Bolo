@@ -1,10 +1,13 @@
-import { fallbackVoicePrompts, deliveryGreeting, type RolePrompts } from "./voicePrompts";
+import JudgeView from "./JudgeView";
+import { AccountMenu } from "./IdentityGate";
+import { fallbackVoicePrompts, deliveryGreeting, dockGreeting, driverStatusGreeting, isOldDocumentGreeting, clearOpeningGreetings, type RolePrompts } from "./voicePrompts";
 import { managerCopy } from "./managerCopy";
 import { workerPhase, workerUx } from "./workerUx";
 import ApprovalReview from "./ApprovalReview";
 import DocumentPreview from "./DocumentPreview";
 import { useMembership } from "./useIdentity";
 import { DockPanel, DriverPanel } from "./DockPhones";
+import {dockCopy} from "./dockCopy";
 import { jobLabel, uiText } from "./uiLanguage";
 import { workerFlowCopy, workerWelcome } from "./workerFlowCopy";
 import { hasWorkerProfile, workerEntryView } from "./workerProfile";
@@ -22,6 +25,13 @@ type ViewId = "home" | "onboard" | "phone" | "review" | "receipt" | "manager";
 type LangId = "తెలుగు" | "Hinglish" | "हिंदी" | "தமிழ்" | "English";
 
 const LANGUAGES: LangId[] = ["తెలుగు", "Hinglish", "हिंदी", "தமிழ்", "English"];
+const SAMPLE_CHALLAN: Record<LangId,{title:string;hint:string;use:string;view:string}> = {
+  English:{title:"No challan handy?",hint:"Use our fictional sample invoice + lorry receipt (Sharma Traders, 30 cartons).",use:"Use sample challan",view:"View"},
+  Hinglish:{title:"Challan paas nahi hai?",hint:"Hamara sample invoice + LR use karein (Sharma Traders, 30 carton). Yeh kalpanik hai.",use:"Sample challan bhejein",view:"Dekhein"},
+  "हिंदी":{title:"चालान पास नहीं है?",hint:"हमारा काल्पनिक नमूना इनवॉइस + एलआर इस्तेमाल करें (शर्मा ट्रेडर्स, 30 कार्टन)।",use:"नमूना चालान भेजें",view:"देखें"},
+  "తెలుగు":{title:"చలాన్ దగ్గర లేదా?",hint:"మా కల్పిత నమూనా ఇన్వాయిస్ + LR వాడండి (శర్మ ట్రేడర్స్, 30 కార్టన్లు).",use:"నమూనా చలాన్ పంపండి",view:"చూడండి"},
+  "தமிழ்":{title:"சலான் கையில் இல்லையா?",hint:"எங்கள் கற்பனை மாதிரி இன்வாய்ஸ் + LR பயன்படுத்துங்கள் (ஷர்மா டிரேடர்ஸ், 30 அட்டைப்பெட்டிகள்).",use:"மாதிரி சலானை அனுப்பு",view:"பார்க்க"},
+};
 const OCCUPATIONS = ["Warehouse Supervisor", "Lorry Unloading", "Mandi / Agri Trader", "Store / Pharmacy Staff"];
 
 const ONBOARD_PROMPTS: Record<LangId, { askName: string; askRole: string; askCompany: string; welcome: (n: string) => string }> = {
@@ -229,7 +239,10 @@ async function speakAloud(text: string, lang: LangId) {
 }
 
 export default function App({ page, onNavigate, onContext }: { page?: "home" | "worker" | "manager"; onNavigate?: (page: "home" | "worker" | "manager") => void; onContext?: (context: WorkspaceContext) => void }) {
+  const isDemoConsole = new URLSearchParams(window.location.search).get("demo") === "1";
   const liveMember=useMembership();
+  const demoRole = new URLSearchParams(window.location.search).get("demo_role");
+  const demoRoleMatches = !demoRole || (liveMember?.access_role === "employee" && (demoRole === "driver" ? liveMember.job_role === "Driver" : liveMember.job_role !== "Driver"));
   const profileComplete=hasWorkerProfile(getMembership(),getIdentity()?.organization);
   const initialView: ViewId = (page === "worker" || !page && ["/worker","/demo"].includes(window.location.pathname)) ? workerEntryView(profileComplete,readDraft("workerView","onboard")) : window.location.pathname === "/manager" || page === "manager" ? "manager" : "home";
   const [view, setView] = useState<ViewId>(initialView);
@@ -237,7 +250,6 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const embedded = (!!page && page !== "home") || new URLSearchParams(window.location.search).has("embed");
   const [savedWorkerView, saveWorkerView] = useDraft<ViewId>("workerView", "onboard");
   const workerView = useRef<ViewId>(workerEntryView(profileComplete,savedWorkerView));
-  const previousView = useRef<ViewId>(initialView);
   useEffect(() => {
     if (page === "manager") setView("manager");
     else if (page === "worker") setView(workerView.current);
@@ -245,11 +257,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   }, [page]);
   useEffect(() => {
     if (view !== "manager" && view !== "home") { workerView.current = view; saveWorkerView(view); }
-    if (page && view === "manager" && previousView.current !== "manager" && page !== "manager") onNavigate?.("manager");
-    if (page === "home" && view !== "home" && view !== "manager" && previousView.current !== view) onNavigate?.("worker");
-    if (page && page !== "home" && view === "home" && previousView.current !== "home") onNavigate?.("home");
-    previousView.current = view;
-  }, [view, page, onNavigate]);
+  }, [view]);
 
   const onboardingMicHandoff = useRef(false);
   const [language, setLanguageState] = useState<LangId>((getMembership()?.language as LangId) || readDraft<LangId>("language","English"));
@@ -272,7 +280,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const [micBlocked,setMicBlocked]=useState(false);
   const [micHint, setMicHint] = useState<string | null>(null);
   const [showCounter, setShowCounter] = useState(false);
-  const [countReceived, setCountReceived] = useState(0);
+  const [countReceived, setCountReceived] = useState<number | null>(null);
   const [countDamaged, setCountDamaged] = useState(0);
   const recRef = useRef<any>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
@@ -294,7 +302,9 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const curBotMsg = useRef<string | null>(null);
   const pendingChip = useRef<string | null>(null);
   const greetingRef = useRef<string | null>(null);
+  const resumeVoiceContextRef = useRef<string | null>(null);
   const onAgentEventRef = useRef<(e: AgentEvent) => void>(() => undefined);
+  const [voiceLatency,setVoiceLatency]=useState<{last:number;p50:number;count:number}|null>(null);
   const activeTaskIdRef = useRef<string | null>(null);
   activeTaskIdRef.current = activeTaskId;
   const languageRef = useRef<LangId>(language);
@@ -328,6 +338,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
 
   // Manager Approvals & Analytics
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [deliveryFocus,setDeliveryFocus]=useState<string|null>(null);
   const [managerTab, setManagerTab] = useState<"approvals" | "documents" | "analytics">("approvals");
   const [insightsData, setInsightsData] = useState<any | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(() => { try { return sessionStorage.getItem("bolo_worker_token"); } catch { return null; } });
@@ -388,6 +399,9 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
 
   useEffect(() => {
     if (!selectedOrg?.id) return;
+    // Verified session identity is authoritative. An empty directory/search result must
+    // not clear an authenticated worker's profile or restart their onboarding.
+    if (getIdentity()?.tenant_id === selectedOrg.id) return;
     let cancelled = false;
     fetch("/api/orgs/lookup").then(response => response.ok ? response.json() : null).then(rows => {
       if (cancelled || !Array.isArray(rows) || rows.some((row: any) => row.id === selectedOrg.id)) return;
@@ -401,6 +415,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   }, [selectedOrg?.id]);
 
   async function refreshApprovals() {
+    if (getMembership()?.access_role === "employee") { setApprovals([]); return; }
     if (getMembership()?.access_role === "employee") return;
     setApprovalLoading(true);
     try {
@@ -489,7 +504,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   useEffect(() => {
     refreshApprovals();
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws/voice`);
+    const ws = new WebSocket(`${proto}://${window.location.host}/ws/events`);
     ws.onmessage = (ev) => {
       let e: any = null;
       try {
@@ -513,8 +528,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
             ? {
                 ...r,
                 gr_number: e.gr_number || r.gr_number,
-                status: e.status === "done" ? "Completed · Claim sent" : e.status === "failed" ? "Failed · Manager notified" : "Rejected",
-                sent_via: e.status === "done" ? "Saved to Bolo ERP; no external email or Google Sheets action" : r.sent_via,
+                status: e.status === "done" ? "Completed" : e.status === "failed" ? "Failed · Manager notified" : "Rejected",
+                sent_via: e.status === "done" ? "Saved to Bolo. External delivery has its own status." : r.sent_via,
               }
             : r
         );
@@ -764,11 +779,21 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
     } catch {
       // use default
     }
-    const askInvoice = activeCfg.ask_doc.replace("{name}", name);
     // Bolo greets the worker inside the live conversation (agent_ready), so no separate text-to-speech call here.
     greetingRef.current = deliveryGreeting(language, name);
     setMessages([]);
     setView("phone");
+  }
+
+  // Public demo only: upload the fictional sample invoice + LR through the same path as a real photo.
+  async function useSampleChallan() {
+    try {
+      const response = await fetch("/demo/sample-challan.png");
+      if (!response.ok) throw Error();
+      await uploadPhoto(new File([await response.blob()], "sample-challan.png", { type: "image/png" }), "challan");
+    } catch {
+      setMessages(previous=>[...previous,{id:`sample-error-${Date.now()}`,role:"assistant",text:workerReply[language].error}]);
+    }
   }
 
   async function uploadPhoto(file: File, kind: "challan" | "damage") {
@@ -786,7 +811,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
         // In a live conversation the gateway hands the photo to Bolo, who talks about it; just show the image.
         const data = await resp.json();
         if (data.invalidated_task_id) { setPendingConfirm(null);setActiveTaskId(null);setGeneratedReceipt(null); }
-        if (kind === "challan" && data.is_valid_document) setChallan(data);
+        if (kind === "challan" && data.is_valid_document) { setChallan(data); setCountReceived(null); setCountDamaged(0); setShowCounter(false); }
         else if (data.document_type === "goods") setDamagePhotoUrl(data.image_url);
         setImageAnalysis(data);
         setMessages((prev) => [
@@ -804,7 +829,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
       }
       if (kind === "challan") {
         setChallan(data);
-        setCountReceived(Number(data.invoice_qty || 0));
+        setCountReceived(null);
         setCountDamaged(0);
         setShowCounter(false);
         const itemSummary = Array.isArray(data.items) && data.items.length > 0
@@ -895,6 +920,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   }
 
   function onAgentEvent(e: AgentEvent) {
+    if (e.type === "latency" && typeof e.last_ms === "number") setVoiceLatency({last:e.last_ms,p50:e.p50_ms,count:e.count});
     switch (e.type) {
       case "preview_invalidated":
         setPendingConfirm(null); setGeneratedReceipt(null); setTaskStatus("awaiting_confirm");
@@ -967,7 +993,10 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
           agentRef.current?.enableMic();
         }
         if (activeTaskId) agentRef.current?.sendContext(`The worker has an existing task ${activeTaskId}. Ask what they need. Do not create or confirm another task automatically; get explicit confirmation for changes.`);
-        if (greetingRef.current) {
+        if (resumeVoiceContextRef.current) {
+          agentRef.current?.sendContext(resumeVoiceContextRef.current);
+          resumeVoiceContextRef.current=null;greetingRef.current=null;
+        } else if (greetingRef.current) {
           agentRef.current?.sendContext(
             `Speak only in ${languageRef.current}, starting with the very first word. Say this greeting without an English introduction: ${greetingRef.current}`
           );
@@ -986,6 +1015,9 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
         break;
       case "agent_ready_resumed":
         break;
+      case "missed_reply":
+        agentRef.current?.sendContext("The human just opened this phone and did not hear what you said while it was off screen. Repeat that message now in their preferred language, briefly and completely, including any question you asked, such as the proof of delivery remarks and whether they accept. Do not mention that the screen was closed.");
+        break;
       case "mic_unavailable":
         setMicBlocked(true);
         setMicHint(null);
@@ -994,16 +1026,23 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   }
 
   // On the /demo console the parent says which phone is on screen; the others stay muted.
-  const offScreenRef = useRef(false);
+  const offScreenRef = useRef(window.parent !== window && !!window.frameElement?.closest("[hidden]"));
+  const [phoneVisible,setPhoneVisible] = useState(!offScreenRef.current && !document.hidden);
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.source !== window.parent || e.origin !== window.location.origin || e.data?.type !== "bolo-demo-visible") return;
+      if (e.source !== window.parent || e.origin !== window.location.origin) return;
+      if (e.data?.type === "bolo-demo-language" && Object.hasOwn(voiceCopy,e.data.language)) { setLanguage(e.data.language); return; }
+      if (e.data?.type !== "bolo-demo-visible") return;
       offScreenRef.current = !e.data.visible;
-      agentRef.current?.setBackground(offScreenRef.current);
+      setPhoneVisible(!offScreenRef.current && !document.hidden);
+      agentRef.current?.setBackground(offScreenRef.current || document.hidden);
+      if (offScreenRef.current) stopLiveAudio();
     };
+    const onVisibility = () => { setPhoneVisible(!offScreenRef.current && !document.hidden); agentRef.current?.setBackground(offScreenRef.current || document.hidden); if(document.hidden) stopLiveAudio(); };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("message", onMsg);
     if (window.parent !== window) window.parent.postMessage({ type: "bolo-demo-hello" }, window.location.origin);
-    return () => window.removeEventListener("message", onMsg);
+    return () => { window.removeEventListener("message", onMsg); document.removeEventListener("visibilitychange", onVisibility); };
   }, []);
 
   function ensureAgent(): LiveAgent {
@@ -1017,8 +1056,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
       tenantId: selectedOrg?.id || "workspace",
       sessionId: liveSessionId.current,
       ui: new URLSearchParams(window.location.search).get("ui") || undefined,
-      onEvent: (ev) => onAgentEventRef.current(ev),
-      onState: (st) => {setLiveState(st);if(st.listening)setMicBlocked(false);},
+      onEvent: (ev) => {if(agentRef.current===agent)onAgentEventRef.current(ev);},
+      onState: (st) => {if(agentRef.current!==agent)return;setLiveState(st);if(st.listening)setMicBlocked(false);},
     });
     agentRef.current = agent;
     if (offScreenRef.current) agent.setBackground(true);
@@ -1029,15 +1068,44 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const agentLanguage=useRef(language);
   // Open the live session as soon as the worker phone is on screen, so it is ready before the first word.
   useEffect(() => {
-    if (view !== "phone" || !selectedOrg) return;
+    if (view !== "phone" || !selectedOrg || !demoRoleMatches || !phoneVisible) return;
     stopLiveAudio();
-    if(agentRef.current && agentLanguage.current!==language){agentRef.current.stop();agentRef.current=null;greetingRef.current=deliveryGreeting(language,workerName);}
+    if(agentLanguage.current!==language){
+      curBotMsg.current=null;curWorkerMsg.current=null;
+      const conversation=clearOpeningGreetings(messages);
+      setMessages(conversation);
+      if(conversation.length || challan || activeTaskId){greetingRef.current=null;resumeVoiceContextRef.current=`The human changed the preferred language to ${language}. Continue the current workflow in that language, as Bolo. Do not greet again, restart profile setup or ask for facts already supplied. Check the saved workflow state and ask only the next relevant question.`;}
+      else {resumeVoiceContextRef.current=null;greetingRef.current=deliveryGreeting(language,workerName);}
+    }
+    const switching=agentLanguage.current!==language;
     agentLanguage.current=language;
     if (!activeTaskId && !challan && !messages.length && !greetingRef.current) greetingRef.current=deliveryGreeting(language, workerName);
-    ensureAgent();
-    setLiveOn(true);
+    let active = true;
+    const begin = async () => {
+      if (getMembership()?.job_role !== "Driver" && !activeTaskId && !challan && !messages.length) {
+        try {
+          const response = await fetch('/api/arrivals?scope=open');
+          const waiting = response.ok ? await response.json() : [];
+          if (active && waiting.length) greetingRef.current = dockGreeting(language,Boolean(waiting[0].document_id));
+        } catch { /* The saved profile still permits a normal new-delivery greeting. */ }
+      }
+      if(getMembership()?.job_role === 'Driver' && !activeTaskId && !challan && !messages.length){
+        try{
+          const response=await fetch('/api/arrivals?scope=mine');
+          const rows=response.ok?await response.json():[];
+          const current=rows.find((row:{status:string})=>['at_dock','unloaded','disputed'].includes(row.status)) || rows[0];
+          if(active&&current)greetingRef.current=driverStatusGreeting(language,current.status)||greetingRef.current;
+        }catch{ /* Keep the ordinary greeting if saved delivery status is unavailable. */ }
+      }
+      if (!active) return;
+      if (switching && agentRef.current) void agentRef.current.switchLanguage(language);
+      else ensureAgent();
+      setLiveOn(true);
+    };
+    void begin();
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, selectedOrg?.id, language]);
+  }, [view, selectedOrg?.id, language, demoRoleMatches, phoneVisible]);
 
   useEffect(
     () => () => {
@@ -1182,6 +1250,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
       return;
     }
     const parsed = await parsedResp.json();
+    if (Number.isInteger(parsed.cartons_received)) setCountReceived(parsed.cartons_received);
+    if (Number.isInteger(parsed.cartons_damaged)) setCountDamaged(parsed.cartons_damaged);
     if (parsed.answer && parsed.cartons_received == null && parsed.cartons_damaged == null) {
       setMessages(previous => [...previous, { id: `answer-${Date.now()}`, role: "assistant", text: parsed.answer }]);
       speakAloud(parsed.answer, language);
@@ -1251,9 +1321,9 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
       liveSessionId.current=next;setSavedSessionId(next);
       activeTaskIdRef.current=null;setActiveTaskId(null);setTaskStatus("");
       setGeneratedReceipt(null);setPendingConfirm(null);setChallan(null);setImageAnalysis(null);setDamagePhotoUrl(null);
-      setCountReceived(0);setCountDamaged(0);setShowCounter(false);setLastCorrection(null);
+      setCountReceived(null);setCountDamaged(0);setShowCounter(false);setLastCorrection(null);
       curWorkerMsg.current=null;curBotMsg.current=null;
-      setMessages([{id:`new-${Date.now()}`,role:"assistant",text:roleConfig.ask_doc.replace("{name}",workerName)}]);
+      setMessages([]);
       greetingRef.current=deliveryGreeting(language, workerName);
       setView("phone");
       if (resumeVoice && agentRef.current) await agentRef.current.restartEntry(next);
@@ -1392,6 +1462,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
     }
     if (!resp.ok) throw new Error(resp.status === 401 || resp.status === 403 ? "Your session expired. Sign in again to make a decision." : "The decision could not be saved. Please retry.");
     await refreshApprovals();
+    if(decision==="approved"){setDeliveryFocus(approvals.find(row=>row.id===id)?.task_id || null);setManagerTab("documents");}
     } catch (error) { setApprovalError(error instanceof Error ? error.message : "Unable to save the decision. Please retry."); }
     finally { setDecisionBusy(null); }
   }
@@ -1400,22 +1471,26 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const phase=workerPhase({status:taskStatus,pending:!!pendingConfirm,receipt:generatedReceipt?.status,document:!!challan});
   const voiceLabel=!liveState.connected?(liveOn?localizedVoice.connecting:localizedVoice.disconnected):liveState.speaking?localizedVoice.speaking:liveState.thinking?ux.thinking:liveState.listening?localizedVoice.listening:ux.paused;
 
+  if (!demoRoleMatches) return <main className="identity-page"><section className="identity-card"><h1>{demoRole === "driver" ? "Driver account required" : "Supervisor account required"}</h1><p>This account has a different job assignment. Sign out of this panel and sign in with the assigned {demoRole === "driver" ? "driver" : "supervisor"} account.</p><AccountMenu /></section></main>;
+
+  if (view === "manager" && liveMember?.access_role === "employee") return <main className="identity-page"><section className="identity-card"><h1>Manager sign-in required</h1><p>This account belongs to an employee. Sign out here and use the manager’s account to review approvals.</p><AccountMenu /></section></main>;
+
   return (
     <div>
       {!embedded && (<header className="nav-bar">
-        <div className="brand-row" onClick={() => setView("home")}>
+        <a className="brand-row" href="/" style={{color:"inherit",textDecoration:"none"}}>
           <div className="logo-mark"><IconBolo /></div>
           <span className="brand-name">Bolo</span>
-        </div>
+        </a>
         <div className="nav-actions">
           {selectedOrg && (
-            <button className="btn-outline" onClick={() => setView("phone")}>Worker Phone</button>
+            <a className="btn-outline" href="/worker">Worker Phone</a>
           )}
-          <button className="btn-outline" onClick={() => { setView("manager"); refreshApprovals(); }}>
+          <a className="btn-outline" href="/manager">
             Manager Approvals {pendingCount > 0 ? `(${pendingCount})` : ""}
-          </button>
+          </a>
           {view === "home" && (
-            <button className="btn-primary" onClick={() => setView("onboard")}>Get Started</button>
+            <button className="btn-primary" onClick={() => window.location.assign("/worker")}>Get Started</button>
           )}
         </div>
       </header>)}
@@ -1446,14 +1521,14 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 <button
                   className="btn-primary"
                   style={{ padding: "11px 24px", fontSize: 13.5, boxShadow: "0 10px 24px rgba(9,9,11,0.18)" }}
-                  onClick={() => setView("onboard")}
+                  onClick={() => window.location.assign("/worker")}
                 >
                   Start with a delivery
                 </button>
                 <button
                   className="btn-outline"
                   style={{ padding: "11px 20px", fontSize: 13.5, background: "rgba(255,255,255,0.75)", backdropFilter: "blur(12px)" }}
-                  onClick={() => { refreshApprovals(); setView("manager"); }}
+                  onClick={() => { refreshApprovals(); window.location.assign("/manager"); }}
                 >
                   Review manager approvals
                 </button>
@@ -1463,7 +1538,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 <span className="home-demo-dot" />
                 <span>
                   <b>Open the live demo console</b>
-                  <small>Driver phone · Supervisor phone · Live agent workspace · Manager approvals · Company ERP</small>
+                  <small>Driver phone · Supervisor phone · Manager approvals · Company ERP · No sign-in</small>
                 </span>
                 <span aria-hidden="true">→</span>
               </a>
@@ -1494,7 +1569,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 <div className="iphone-btn-left-2" />
                 <div className="iphone-btn-left-3" />
                 <div className="iphone-btn-right" />
-                <div className="hero-iphone-peek" role="button" tabIndex={0} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setView("onboard"); } } } onClick={() => setView("onboard")}>
+                <div className="hero-iphone-peek" role="button" tabIndex={0} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); window.location.assign("/worker"); } } } onClick={() => window.location.assign("/worker")}>
                   <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, fontWeight: 700, marginBottom: 8 }}>
                     <span>9:41</span>
                     <div className="dynamic-island" style={{ width: 80, height: 20 }}>
@@ -1525,7 +1600,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                     Save confirmed deliveries in Bolo ERP. Claims that need review go to your manager for approval.
                   </div>
                 </div>
-                <div className="frost-action-pill" role="button" tabIndex={0} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setView("onboard"); } } } style={{ width: 260 }} onClick={() => setView("onboard")}>
+                <a className="frost-action-pill" href="/worker" style={{ width: 260, color: "inherit", textDecoration: "none" }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>Set up your assistant</div>
                     <div style={{ fontSize: 11.5, color: "#71717a" }}>English, Hindi, Telugu, Tamil &amp; Hinglish</div>
@@ -1533,7 +1608,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                   <div className="wispr-mic-btn" style={{ width: 34, height: 34 }}>
                     <IconMic />
                   </div>
-                </div>
+                </a>
               </div>
             </div>
           </main>
@@ -1575,7 +1650,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
               </div>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 12px 6px" }}><button className="btn-outline" data-testid="new-delivery" disabled={busy} onClick={()=>void startNewEntry()}>{flowText.newEntry}</button></div>
-            <div className="voice-status-line" role="status" data-voice-state={!liveState.connected?'disconnected':liveState.speaking?'speaking':liveState.thinking?'thinking':liveState.listening?'listening':'paused'}><span className="voice-status-dot" aria-hidden="true"/>{voiceLabel}{!liveState.connected&&<button className="btn-outline" onClick={()=>{agentRef.current?.stop();agentRef.current=null;ensureAgent();setLiveOn(true);}}>{localizedVoice.retry}</button>}</div>
+            <div className="voice-status-line" role="status" data-voice-state={!liveState.connected?'disconnected':liveState.speaking?'speaking':liveState.thinking?'thinking':liveState.listening?'listening':'paused'}><span className="voice-status-dot" aria-hidden="true"/>{voiceLabel}{liveState.connected&&voiceLatency&&<span className="voice-latency" title={`End of your speech to Bolo's first audio, measured on this device. Median ${voiceLatency.p50} ms over ${voiceLatency.count} replies.`}>{(voiceLatency.last/1000).toFixed(2)} s reply · median {(voiceLatency.p50/1000).toFixed(2)} s</span>}{!liveState.connected&&<button className="btn-outline" onClick={()=>{agentRef.current?.stop();agentRef.current=null;ensureAgent();setLiveOn(true);}}>{localizedVoice.retry}</button>}</div>
+            {liveState.connected && !liveState.listening && !liveState.speaking && !micBlocked && (messages.length > 0 || !!challan || !!imageAnalysis || !!activeTaskId) && <section className="voice-entry-prompt"><button className="btn-primary" onClick={()=>void toggleLive()}><IconMic/>{dockCopy(language).voiceStart}</button><p>{dockCopy(language).voiceHint}</p></section>}
             {micBlocked&&<div className="microphone-help" role="alert"><p>{ux.micHelp}</p><button className="btn-outline" onClick={()=>void ensureAgent().enableMic()}>{ux.enableMic}</button></div>}
             <ol className="worker-progress" aria-label={uiText(language).activity}>{flowText.steps.map((label,index)=>{
               const step=['processing','pending','complete','failed','cancelled'].includes(phase)?3:phase==='confirm'?2:phase==='describe'?1:0;
@@ -1595,7 +1671,11 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 {imageAnalysis.is_valid_document && <dl>{[[docLabels[1],imageAnalysis.supplier],[docLabels[2],imageAnalysis.invoice_no || imageAnalysis.challan_no],[docLabels[3],imageAnalysis.po_ref],[docLabels[7],imageAnalysis.invoice_qty],[docLabels[8],imageAnalysis.total_amount]].filter(row=>row[1] !== null && row[1] !== undefined && row[1] !== "").map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl>}
                 {imageAnalysis.items?.length > 0 && <details><summary>{docLabels[6]} ({imageAnalysis.items.length})</summary>{imageAnalysis.items.map((item:any,index:number)=><p key={index}>{item.description} {item.qty == null ? "" : ` · ${item.qty} ${item.unit || ""}`} {item.total_amount || ""}</p>)}</details>}
               </section>}
-              {messages.filter(m => m.imageUrl || cleanChatText(m.text)).map((m) => (
+              {messages.filter((m,index) => {
+                const firstWorker=messages.findIndex(message=>message.role==='worker');
+                if(m.role==='assistant' && (firstWorker<0 || index<firstWorker) && isOldDocumentGreeting(m.text))return false;
+                return m.imageUrl || cleanChatText(m.text);
+              }).map((m) => (
                 <div key={m.id} className={`chat-bubble ${m.role}`}>
                   {m.imageUrl && (m.imageUrl.split("?")[0].endsWith(".pdf") ? <a href={m.imageUrl} target="_blank" rel="noreferrer">PDF</a> : <img
                       src={m.imageUrl}
@@ -1618,6 +1698,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
                   <button
                     className="choice-pill"
+                    disabled={!challan.invoice_qty || challan.invoice_qty <= 0}
                     style={{ fontSize: 12, padding: "6px 12px" }}
                     onClick={() => handleWorkerUtterance(`${challan.supplier || "Supplier"} ${challan.invoice_qty || 0} ${roleConfig.unit_label} received, 0 damaged`)}
                   >
@@ -1638,22 +1719,23 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span style={{ fontSize: 12.5, fontWeight: 600 }}>{UI_LABELS[language].received}</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} onClick={() => setCountReceived((n) => Math.max(0, n - 1))}>-</button>
-                      <strong style={{ minWidth: 22, textAlign: "center" }}>{countReceived}</strong>
-                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} onClick={() => setCountReceived((n) => n + 1)}>+</button>
+                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} aria-label={`− ${UI_LABELS[language].received}`} onClick={() => setCountReceived((n) => Math.max(0, (n ?? 1) - 1))}>-</button>
+                      <input className="receiving-count-input" aria-label={UI_LABELS[language].received} type="number" min="0" max="1000000000" step="1" value={countReceived ?? ""} placeholder="—" onChange={e => setCountReceived(e.target.value === "" ? null : Number(e.target.value))} />
+                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} aria-label={`+ ${UI_LABELS[language].received}`} onClick={() => setCountReceived((n) => Math.min(1000000000, (n ?? 0) + 1))}>+</button>
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: "#dc2626" }}>{UI_LABELS[language].damaged}</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} onClick={() => setCountDamaged((n) => Math.max(0, n - 1))}>-</button>
+                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} aria-label={`− ${UI_LABELS[language].damaged}`} onClick={() => setCountDamaged((n) => Math.max(0, n - 1))}>-</button>
                       <strong style={{ minWidth: 22, textAlign: "center", color: "#dc2626" }}>{countDamaged}</strong>
-                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} onClick={() => setCountDamaged((n) => n + 1)}>+</button>
+                      <button className="btn-outline" style={{ width: 28, height: 28, padding: 0 }} aria-label={`+ ${UI_LABELS[language].damaged}`} onClick={() => setCountDamaged((n) => Math.min(1000000000, n + 1))}>+</button>
                     </div>
                   </div>
                   <button
                     className="btn-primary"
                     style={{ width: "100%", padding: "8px", fontSize: 12.5 }}
+                    disabled={countReceived == null || !Number.isInteger(countReceived) || countReceived < countDamaged || countReceived > 1000000000}
                     onClick={() => handleWorkerUtterance(`${challan.supplier || "Supplier"} ${countReceived} ${roleConfig.unit_label} received, ${countDamaged} damaged`)}
                   >
                     {UI_LABELS[language].saveCount} &rarr;
@@ -1661,7 +1743,12 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 </div>
               )}
 
-              {getMembership()?.job_role === "Driver" ? <DriverPanel documentId={challan?.analysis_id} /> : getMembership() ? <DockPanel /> : null}
+              {isDemoConsole && getMembership()?.job_role === "Driver" && !challan && !activeTaskId && <section className="sample-challan" aria-label="Sample challan">
+                <img src="/demo/sample-challan.png" alt="" aria-hidden="true"/>
+                <div><strong>{SAMPLE_CHALLAN[language].title}</strong><p>{SAMPLE_CHALLAN[language].hint}</p>
+                  <div className="sample-challan-actions"><button className="btn-primary" disabled={busy} onClick={()=>void useSampleChallan()}>{SAMPLE_CHALLAN[language].use}</button><a href="/demo/sample-challan.png" target="_blank" rel="noreferrer">{SAMPLE_CHALLAN[language].view}</a></div></div>
+              </section>}
+              {getMembership()?.job_role === "Driver" ? <DriverPanel language={language} source={challan || undefined} documentId={challan?.analysis_id} /> : getMembership() ? <DockPanel language={language} source={challan || undefined} /> : null}
               {pendingConfirm && (
                 <div className="chat-confirm-card">
                   <div style={{ fontWeight: 700, marginBottom: 4 }}>{pendingConfirm.supplier}</div>
@@ -1912,8 +1999,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
 
       {view === "manager" && (!pinRequired || managerToken) && (
         <main className="manager-wrap">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-            <h2 style={{ fontSize: 18, margin: 0 }}>{reviewText.console}</h2>
+          <div className="manager-header">
+            <h2>{reviewText.console}</h2>
             <div style={{ display: "flex", gap: 6 }}>
               <button
                 className={managerTab === "approvals" ? "btn-primary" : "btn-outline"}
@@ -1921,7 +2008,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
               >
                 {reviewText.approvals} ({pendingCount})
               </button>
-              <button className={managerTab === "documents" ? "btn-primary" : "btn-outline"} onClick={()=>setManagerTab("documents")}>{reviewText.documents}</button>
+              <button className={managerTab === "documents" ? "btn-primary" : "btn-outline"} onClick={()=>setManagerTab("documents")}>Deliveries</button>
               <button
                 className={managerTab === "analytics" ? "btn-primary" : "btn-outline"}
                 onClick={() => { refreshApprovals(); setManagerTab("analytics"); }}
@@ -1931,7 +2018,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
             </div>
           </div>
 
-          {getIdentity() && managerTab === "documents" && <ReviewDocuments />}
+          {getIdentity() && managerTab === "documents" && <ReviewDocuments focusTask={deliveryFocus} automation={<JudgeView compact technicalOnly/>}/>}
           {managerTab === "analytics" && (
             <div className="clean-card" style={{ marginBottom: 16 }}>
               <strong style={{ fontSize: 14 }}>Supplier Damage Scorecard</strong>

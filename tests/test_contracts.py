@@ -1,4 +1,4 @@
-"""Unit tests for Bolo Pydantic contracts (SPEC.md section 5)."""
+"""Unit tests for Bolo Pydantic contracts."""
 
 import pytest
 from pydantic import ValidationError

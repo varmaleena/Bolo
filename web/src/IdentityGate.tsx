@@ -1,3 +1,4 @@
+import AuthLayout from "./AuthLayout";
 import { IconBolo } from "./icons";
 import { useMembership } from "./useIdentity";
 import { uiText, accessLabel, jobLabel } from "./uiLanguage";
@@ -5,7 +6,7 @@ import { updateMemberProfile } from "./identity";
 import { voiceCopy, type VoiceLanguage } from "./voiceCopy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ConfirmationResult, RecaptchaVerifier } from "firebase/auth";
-import { getIdentity, getMembership, identityAPI, roleHome, setIdentity, type Identity } from "./identity";
+import { getIdentity, getMembership, identityAPI, roleHome, signInDestination, setIdentity, signOutToHome, signedOutHistoryRestore, SIGNED_OUT_KEY, type Identity } from "./identity";
 import "./identity.css";
 
 export default function IdentityGate({ children }: { children: ReactNode }) {
@@ -39,7 +40,8 @@ export default function IdentityGate({ children }: { children: ReactNode }) {
         if (!mounted) return;
         setConfig(result);
         if (result.enabled) {
-          try { const me = await identityAPI("me"); if (mounted) { setIdentity(me); setProfile(me); } } catch { /* Signed out. */ }
+          try { const me = await identityAPI("me"); if (mounted) { setIdentity(me); setProfile(me); } }
+          catch(e) {if(mounted && (e as {status?:number}).status===401 && signedOutHistoryRestore()) location.replace('/');}
         }
       } catch { if (mounted) setError("Bolo could not connect. Refresh to retry."); }
       finally { if (mounted) setLoaded(true); }
@@ -47,18 +49,36 @@ export default function IdentityGate({ children }: { children: ReactNode }) {
     return () => { mounted = false; verifier.current?.clear(); };
   }, []);
   useEffect(() => {
-    if (profile?.tenant_id && profile.memberships.some(row => row.tenant_id === profile.tenant_id) && location.pathname === "/login" && !invite) location.replace(roleHome(profile.memberships.find(row => row.tenant_id === profile.tenant_id)?.access_role));
+    if (profile?.tenant_id && profile.memberships.some(row => row.tenant_id === profile.tenant_id) && location.pathname === "/login" && !invite) location.replace(signInDestination(profile.memberships.find(row => row.tenant_id === profile.tenant_id)?.access_role, new URLSearchParams(location.search).get("returnTo")));
   }, [profile, invite]);
   useEffect(() => {
     if (!profile) return;
     let active = true;
-    const check = async () => {
-      try { await identityAPI("me"); }
-      catch (e) { if (active && (e as { status?: number }).status === 401) { setIdentity(null); setProfile(null); setError("Your session ended. Please sign in again."); } }
+    const check = async (restored = false) => {
+      if(restored) setLoaded(false);
+      try {
+        const me=await identityAPI("me");
+        if(active) {setIdentity(me);setProfile(me);}
+      }
+      catch (e) {
+        if (!active) return;
+        if ((e as { status?: number }).status === 401) {
+          setIdentity(null); setProfile(null);
+          if(restored) location.replace('/');
+          else setError("Your session ended. Please sign in again.");
+        } else if(restored) {setProfile(null);setError("Bolo could not verify your session. Refresh to reconnect.");}
+      } finally {if(active && restored)setLoaded(true);}
     };
-    const timer = window.setInterval(check, 60000);
-    window.addEventListener("focus", check);
-    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", check); };
+    const focus=()=>void check();
+    const restored=(event:PageTransitionEvent)=>{if(event.persisted)void check(true);};
+    const signedOut=(event:StorageEvent)=>{
+      if(event.key===SIGNED_OUT_KEY && !profile.organization?.demo_sandbox) {setIdentity(null);setProfile(null);location.replace('/');}
+    };
+    const timer = window.setInterval(focus, 60000);
+    window.addEventListener("focus", focus);
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("storage", signedOut);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", focus); window.removeEventListener("pageshow",restored);window.removeEventListener("storage",signedOut); };
   }, [profile]);
   async function run(action: () => Promise<void>) {
     setBusy(true); setError("");
@@ -108,7 +128,7 @@ export default function IdentityGate({ children }: { children: ReactNode }) {
   if (!loaded) return <main className="identity-page"><p role="status">Opening your workspace…</p></main>;
   if (config && !config.enabled) return children;
   if (!invite && profile?.tenant_id && profile.memberships.some(row => row.tenant_id === profile.tenant_id)) return children;
-  return <main className="identity-page"><a className="identity-brand" href="/"><span className="logo-mark"><IconBolo/></span> Bolo</a><section className="identity-card">
+  return <AuthLayout><main className="identity-page"><a className="identity-brand" href="/"><span className="logo-mark"><IconBolo/></span> Bolo</a><section className="identity-card">
     <span className="identity-eyebrow">YOUR VOICE. YOUR WORKSPACE.</span>
     <h1>{profile ? profile.user.email ? "Set up your organization." : "Join your company." : "Welcome to Bolo."}</h1>
     <p>{profile ? profile.user.email ? "Create your company workspace, then invite your employees." : "Your phone number is verified. Your manager needs to invite you before you can access your company’s workspace." : "Sign in once. Get back to work with your voice."}</p>
@@ -139,9 +159,9 @@ export default function IdentityGate({ children }: { children: ReactNode }) {
         <p className="identity-help">No invitation yet? Ask your manager to invite the phone number you used to sign in.</p>
         <div className="identity-owner-option"><h2>Setting up Bolo for your company?</h2><p>Continue with Google to create your organization and invite employees.</p><button className="btn-outline" disabled={busy || !config?.configured} onClick={() => void run(googleSignIn)}>Set up a company with Google</button></div>
       </>}
-      <button className="btn-outline" disabled={busy} onClick={() => void run(async () => { await identityAPI("logout", {}); setIdentity(null); setProfile(null); setConfirmation(null); setCode(""); verifier.current?.clear(); })}>Sign out</button>
+      <button className="btn-outline" disabled={busy} onClick={() => void run(signOutToHome)}>Sign out</button>
     </>}
-  </section><p className="identity-footnote">Your organization controls access to its workspace.</p></main>;
+  </section><p className="identity-footnote">Your organization controls access to its workspace.</p></main></AuthLayout>;
 }
 
 export function AccountMenu() {
@@ -150,7 +170,8 @@ export function AccountMenu() {
   const profile = getIdentity(); const member = useMembership();
   const text=uiText(member?.language);
   if (!profile) return null;
+  if (profile.organization?.demo_sandbox) return <div className="identity-account"><strong>{member?.name}</strong><small>Isolated demo role</small></div>;
   return <div className="identity-account"><strong>{member?.name}</strong><small>{accessLabel(member?.access_role,member?.language)}</small><span className="account-job">{jobLabel(member?.job_role,member?.language)}</span>
     {member?.name && <label className="account-language">{(voiceCopy[member.language as VoiceLanguage] || voiceCopy.English).language}<select value={member.language} disabled={busy} onChange={async event=>{const language=event.target.value;setBusy(true);setError("");try{await identityAPI("profile",{name:member.name,language},"PATCH");updateMemberProfile({language});}catch{setError((voiceCopy[member.language as VoiceLanguage] || voiceCopy.English).retry);}finally{setBusy(false);}}}>{(['English','Hinglish','हिंदी','తెలుగు','தமிழ்'] as const).map(language=><option key={language} value={language}>{language}</option>)}</select></label>}
-    {error && <p role="alert">{error}</p>}<button className="btn-outline" disabled={busy} onClick={async () => { setBusy(true);setError("");try { await identityAPI("logout", {});setIdentity(null);location.assign("/login"); } catch {setError(text.signOutError);setBusy(false);} }}>{text.signOut}</button></div>;
+    {error && <p role="alert">{error}</p>}<button className="btn-outline" disabled={busy} onClick={async () => { setBusy(true);setError("");try { await signOutToHome(); } catch {setError(text.signOutError);setBusy(false);} }}>{text.signOut}</button></div>;
 }

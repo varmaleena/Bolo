@@ -1,4 +1,4 @@
-"""Cross-cutting ADK controls: authorization, PII redaction, and cost metering (SPEC.md section 5A)."""
+"""Cross-cutting ADK controls: authorization, PII redaction, and cost metering."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 from agents.firestore_schema import Collections, InMemoryFirestoreStore, get_store
 from executor.audit import redact_pii, write_audit_event
 
-# Per-agent tool allowlists (SPEC.md section 5A)
+# Per-agent tool allowlists
 AGENT_TOOL_ALLOWLIST: dict[str, set[str]] = {
     "Intake": {"read_challan", "lookup_supplier", "lookup_po"},
     "Planner": {"get_task_state", "get_skill_catalog"},

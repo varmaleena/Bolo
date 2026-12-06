@@ -1,4 +1,4 @@
-"""Policy ADK LlmAgent and code-enforced policy rules (SPEC.md sections 5, 5A, 14.4)."""
+"""Policy ADK LlmAgent and code-enforced policy rules."""
 
 from __future__ import annotations
 

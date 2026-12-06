@@ -35,3 +35,15 @@ models:
   flash:
     id: "gemini-3.5-flash"
     location: "global"
+
+# Standard list prices, USD per 1M tokens, from https://cloud.google.com/vertex-ai/generative-ai/pricing (read 2026-12-06).
+# Used only to price the token counts Gemini reports in usage_metadata; promotional credits and discounts are ignored.
+pricing_usd_per_million_tokens:
+  gemini-3.8-live:   # Live API, non-global (us-central1)
+    input: 0.75
+    input_audio: 3.00
+    output: 4.50
+    output_audio: 12.00
+  gemini-3.5-flash:  # global, output includes reasoning
+    input: 1.50
+    output: 9.00

@@ -1,4 +1,4 @@
-"""Notification service with Web Push adapter and reminder/escalation timers (SPEC.md section 14.2 & 15)."""
+"""Notification service with Web Push adapter and reminder/escalation timers."""
 
 from __future__ import annotations
 

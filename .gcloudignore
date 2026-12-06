@@ -1,6 +1,6 @@
 # Keep the Cloud Build upload small: no local caches, artifacts, node_modules or test data.
 .git/
-.claude/
+.[a-z]*/
 **/__pycache__/
 **/node_modules/
 .pytest_cache/

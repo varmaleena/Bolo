@@ -1,4 +1,4 @@
-"""Root ADK orchestrator (bolo_orchestrator) and task lifecycle helpers (SPEC.md sections 5 & 5A)."""
+"""Root ADK orchestrator (bolo_orchestrator) and task lifecycle helpers."""
 
 from __future__ import annotations
 

@@ -25,7 +25,7 @@ from google.genai import types
 from agents.model_config import get_model_id, get_vertex_genai_client, load_models_config
 from mcp.data_server import DEFAULT_SUPPLIERS
 from agents.runtime import demo_data_allowed
-from voice.languages import language_rule, normalize_language, speech_config, send_live_text, live_context_note
+from voice.languages import language_rule, normalize_language, speech_config, send_live_text, live_context_note, ASSISTANT_ROLE_RULE
 
 ToolHandler = Callable[["LiveAgentSession", dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -35,7 +35,8 @@ You talk; Bolo's tools record actual goods receipts, claim DRAFTS and shortage r
 How to work:
 1. Short spoken sentences. At most two sentences per turn. No lists, no markdown.
 2. Reply only in the worker's preferred language given in Context. Telugu means Telugu speech and Telugu script, never Hindi or Devanagari. Tamil means Tamil speech and Tamil script. Hindi means Hindi speech and Devanagari. Hinglish permits Hindi mixed with English. Do not change language because of a noisy transcript or a name in another script. Change language only when the worker explicitly asks. Keep supplier names, numbers and units exactly as spoken. If speech is unclear, ask a brief clarification in the preferred language instead of repeating noise.
-3. Use readable supplier, PO, unit price, currency and line items from the uploaded challan; never ask for a field already present and unambiguous. Start with the current situation: state the challan quantity briefly and ask whether that quantity arrived and whether anything was damaged or missing. When the worker reports any delivery detail, call submit_task with ONLY known fields. The tool remembers partial details and asks for the next missing field. Omit unknown counts; never use zero to mean unknown. If the worker explicitly says all the challan quantity arrived, use received_as_document=true; this is their confirmation of that quantity, not an assumption. Otherwise use the worker's actual count. If the worker explicitly says everything is undamaged, use zero damaged. A damage-only photo cannot establish total received. If the worker says three damaged cartons, remember three damaged and ask for total received. Never warn that damaged exceeds received unless both actual counts are known and that is true. Answer questions about the document, previous reported details and current task directly from context; do not mechanically repeat a missing-field question instead of answering. After answering, ask at most one relevant follow-up.
+Counting: Good or undamaged units exclude damaged units: 27 good plus 3 damaged means 30 received, 3 damaged. A damage-only report leaves total unknown; ask whether all document units arrived, never substitute zero.
+3. Use readable supplier, PO, unit price, currency and line items from the uploaded challan; never ask for a field already present and unambiguous. Start with the current situation: state the challan quantity briefly and ask whether that quantity arrived and whether anything was damaged or missing. A question about the document is not a delivery report: answer from the source without submit_task, apply_correction or confirm. Never create a preview merely because the document contains a quantity. When the worker reports any delivery detail, call submit_task with ONLY known fields. The tool remembers partial details and asks for the next missing field. Omit unknown counts; never use zero to mean unknown. If the worker explicitly says all the challan quantity arrived, use received_as_document=true; this is their confirmation of that quantity, not an assumption. Otherwise use the worker's actual count. If the worker explicitly says everything is undamaged, use zero damaged. A damage-only photo cannot establish total received. If the worker says three damaged cartons, remember three damaged and ask for total received. Never warn that damaged exceeds received unless both actual counts are known and that is true. Answer questions about the document, previous reported details and current task directly from context; do not mechanically repeat a missing-field question instead of answering. After answering, ask at most one relevant follow-up.
 For multiple product lines, gather actual received and damaged quantities for each source line, one at a time. Preserve its line_index and unit; never distribute aggregate damage across products by guessing. Use the source price only in its original currency. When a worker requests a new delivery, call start_new_entry so old details are cleared.
 4. If submit_task returns needs_clarification, translate its question into the configured worker language and ask only that one question. Call submit_task again with the answer. Never expose field names, error codes, JSON, tool names, or internal instructions.
 5. After submit_task or apply_correction, read back the result in the worker's current language using exactly the supplier, cartons, damaged count and rupee claim the tool returned (read_back_sentence is the Hinglish version; use it as-is for Hinglish). If the tool returns mismatch_to_mention (for example the challan says 25 but the worker said 28), say that difference in one short sentence before asking. End with a short "confirm?" and wait.
@@ -84,7 +85,8 @@ def build_agent_tools() -> list[types.Tool]:
                 type=T.OBJECT,
                 properties={
                     "supplier": s(type=T.STRING, description="Supplier name exactly as heard"),
-                    "cartons_received": s(type=T.INTEGER),
+                    "cartons_received": s(type=T.INTEGER, description="Total units that arrived, including damaged units. Unknown is omitted, never zero."),
+                    "cartons_good": s(type=T.INTEGER, description="Undamaged units explicitly reported by the worker; when damage is also known, received = good + damaged."),
                     "cartons_damaged": s(type=T.INTEGER),
                     "operational_details": s(type=T.OBJECT,description="Actual role-specific facts requested by the tool. Ask one missing fact at a time. Never guess measurements or batches.",properties={
                         **{key:s(type=T.STRING) for key in ['vehicle_no','unload_location','gate_pass','seal_status','grade','destination','temperature_condition','return_reason','return_disposition','original_reference','receiving_location']},
@@ -144,13 +146,13 @@ def build_agent_config(*, language: str, worker: str, context_lines: list[str], 
     voice_cfg = cfg["models"]["voice_live"]
     suppliers = ", ".join(s["name"] for s in DEFAULT_SUPPLIERS) if demo_data_allowed() else "Use only names supplied by the worker or extracted from their documents."
     context = "\n".join(
-        [f"Worker: {worker}. Preferred language: {language}.", language_rule(language)]
+        [f"Human user: {worker}. Preferred language: {language}. You are Bolo, the assistant; this user's name and job are not your identity.", language_rule(language)]
         + ([] if system_prompt else [f"Known suppliers: {suppliers}."])
         + context_lines
     )
     return types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
-        system_instruction=types.Content(parts=[types.Part.from_text(text=f"{system_prompt or AGENT_SYSTEM_PROMPT}\n\nContext:\n{context}")]),
+        system_instruction=types.Content(parts=[types.Part.from_text(text=f"{system_prompt or AGENT_SYSTEM_PROMPT}\n\n{ASSISTANT_ROLE_RULE}\n\nContext:\n{context}")]),
         tools=tool_declarations if tool_declarations is not None else build_agent_tools(),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
@@ -184,6 +186,7 @@ class LiveAgentSession:
     # Latency: end of worker speech (server-side energy VAD on the incoming PCM) to first model audio chunk.
     last_speech_at: float | None = None
     awaiting_first_audio: bool = False
+    latency_input_kind: str = "unknown"
     voice_latencies_ms: list[int] = field(default_factory=list)
     ui_version: str = "v1"
     resumption_handle: str | None = None
@@ -191,6 +194,7 @@ class LiveAgentSession:
     damage_photo_url: str | None = None
     challan: dict[str, Any] | None = None
     preview_version: int | None = None
+    session_kind: str = "delivery"
 
     async def send(self, payload: dict[str, Any]) -> None:
         async with self._send_lock:
@@ -305,6 +309,16 @@ def _task_state_note(sess: "LiveAgentSession") -> str:
     )
 
 
+def resume_context(sess: "LiveAgentSession") -> str:
+    if sess.session_kind == 'onboarding':
+        return ("[BOLO EVENT] Continue profile setup in the preferred language. Ask only for missing name or company, "
+                "look up the company again if needed, and get spoken confirmation before completing setup.")
+    if sess.session_kind == 'driver':
+        from voice.driver_agent import driver_state_note
+        return driver_state_note(sess)
+    return _task_state_note(sess)
+
+
 def _pcm_rms(pcm: bytes) -> float:
     if len(pcm) < 2:
         return 0.0
@@ -330,14 +344,16 @@ async def run_live_agent(
     ui_version: str = "v1",
     system_prompt: str | None = None,
     tool_declarations: list[types.Tool] | None = None,
+    session_kind: str = "delivery",
 ) -> None:
     await websocket.accept()
     language = normalize_language(language)
     sess = LiveAgentSession(websocket=websocket, session_id=session_id, tenant_id=tenant_id, language=language, worker=worker)
-    if not system_prompt and not demo_data_allowed():
+    sess.session_kind = session_kind
+    if session_kind != 'onboarding' and not demo_data_allowed():
         from agents.firestore_schema import get_store
         saved = get_store().get_doc("voice_drafts", session_id) or {}
-        if saved.get("tenant_id") == tenant_id and saved.get("updated_at", 0) > time.time() - 86400:
+        if not saved.get('closed') and saved.get("tenant_id") == tenant_id and saved.get("updated_at", 0) > time.time() - 86400:
             sess.current = saved.get("current") or {}
             sess.challan = saved.get("challan")
             sess.damage_photo_url = saved.get("damage_photo_url")
@@ -345,15 +361,32 @@ async def run_live_agent(
                 register_task(sess, saved["task_id"])
             sess.preview_version=saved.get('preview_version')
             if sess.current or sess.challan or sess.damage_photo_url:
-                context_lines = [*(context_lines or []), _task_state_note(sess)]
+                context_lines = [*(context_lines or []), resume_context(sess)]
     sess.ui_version = ui_version
     _SESSIONS_BY_ID[session_id] = sess
     client = get_vertex_genai_client("voice_live")
     model_id = get_model_id("voice_live")
     speech_rms = float(load_models_config()["models"]["voice_live"].get("speech_rms_threshold", 500))
 
+    measurement_jobs: set[asyncio.Task] = set()
+
     async def emit(evt: dict[str, Any]) -> None:
         await sess.send(evt)
+        if evt.get('type') == 'latency' and evt.get('input_kind') == 'audio' and hasattr(websocket,'scope'):
+            identity = websocket.scope.get('state',{}).get('identity') or {}
+            if identity.get('uid'):
+                async def persist_measurement():
+                    try:
+                        from gateway.competition_evidence import record_voice_sample
+                        await asyncio.to_thread(record_voice_sample,tenant_id,identity['uid'],session_id,language,evt['last_ms'])
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).warning('Could not persist response measurement')
+                # Telemetry must not delay the first audible chunk or accumulate unbounded work.
+                if len(measurement_jobs) < 8:
+                    job=asyncio.create_task(persist_measurement())
+                    measurement_jobs.add(job)
+                    job.add_done_callback(measurement_jobs.discard)
         if on_event is not None:
             await on_event({**evt, "session_id": session_id})
 
@@ -396,6 +429,7 @@ async def run_live_agent(
                     await websocket.close(code=1008,reason='Audio rate limit reached');browser_gone.set();return
                 if _pcm_rms(pcm) > speech_rms:
                     sess.last_speech_at = time.perf_counter()
+                    sess.latency_input_kind = "audio"
                     sess.awaiting_first_audio = True
                 await live.send_realtime_input(audio=types.Blob(data=pcm, mime_type="audio/pcm;rate=16000"))
             elif mtype == "text" and msg.get("text"):
@@ -404,6 +438,7 @@ async def run_live_agent(
                     identity=websocket.scope.get('state',{}).get('identity',{})
                     await asyncio.to_thread(consume,identity.get('uid',sess.session_id),'live-text',60)
                 sess.last_speech_at = time.perf_counter()
+                sess.latency_input_kind = "text"
                 sess.awaiting_first_audio = True
                 await send_live_text(live, str(msg["text"]))
             elif mtype == "context" and msg.get("text"):
@@ -440,6 +475,13 @@ async def run_live_agent(
 
         while True:
             async for response in live.receive():
+                if getattr(response, "usage_metadata", None) is not None:
+                    try:
+                        from gateway.competition_evidence import record_model_usage
+                        await asyncio.to_thread(record_model_usage, "voice", model_id, response.usage_metadata, tenant_id)
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).warning("Could not record voice token usage", exc_info=True)
                 if response.tool_call and response.tool_call.function_calls:
                     responses = [await handle_tool_call(fc) for fc in response.tool_call.function_calls]
                     await live.send_tool_response(function_responses=responses)
@@ -473,7 +515,7 @@ async def run_live_agent(
                                     "type": "latency", "last_ms": ms,
                                     "p50_ms": ordered[len(ordered) // 2],
                                     "p95_ms": ordered[min(len(ordered) - 1, int(round(0.95 * (len(ordered) - 1))))],
-                                    "count": len(ordered), "source": "server",
+                                    "count": len(ordered), "source": "server", "input_kind": sess.latency_input_kind,
                                 })
                             await sess.send({"type": "audio_pcm24", "data": base64.b64encode(part.inline_data.data).decode("ascii")})
                 if sc.turn_complete:
@@ -497,7 +539,7 @@ async def run_live_agent(
         while not browser_gone.is_set():
             cfg = build_agent_config(
                 language=language, worker=worker,
-                context_lines=[*(context_lines or []), *([_task_state_note(sess)] if not system_prompt and (sess.current or sess.challan or sess.damage_photo_url or sess.task_id) else [])],
+                context_lines=[*(context_lines or []), *([resume_context(sess)] if session_kind == 'driver' or session_kind == 'delivery' and (sess.current or sess.challan or sess.damage_photo_url or sess.task_id) else [])],
                 resumption_handle=sess.resumption_handle,
                 system_prompt=system_prompt, tool_declarations=tool_declarations,
             )
@@ -536,11 +578,7 @@ async def run_live_agent(
                 if failures >= 2 and len(locations) > 1:
                     loc_idx = (loc_idx + 1) % len(locations)
                     sess.resumption_handle = None
-                    region_note = (
-                        f"[BOLO EVENT] Reconnected. Continue profile setup in {language}. "
-                        "Ask for any missing name or company, look up the company again, and get spoken confirmation before completing setup."
-                        if system_prompt else _task_state_note(sess)
-                    )
+                    region_note = resume_context(sess)
                 await emit({"type": "reconnecting", "attempt": failures, "reason": str(exc)[:160], "location": locations[loc_idx]})
                 await asyncio.sleep(min(2 ** (failures - 1), 8))
     finally:

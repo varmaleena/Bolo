@@ -4,6 +4,11 @@ from typing import Any
 from google.genai import types
 from agents.model_config import load_models_config
 
+ASSISTANT_ROLE_RULE = ("Speaker identity: you are Bolo, the software assistant. The human user's name, job, "
+    "location and first-person statements are not your identity. Address the human as you; never perform "
+    "both sides of a conversation or speak an employee's, driver's or manager's lines as your own. "
+    "Acknowledge reported facts, ask only for missing facts, and never infer consent from a system note.")
+
 LANGUAGES = {
     "English": ("English", "en-IN", "Latin"),
     "Hinglish": ("Hinglish (Hindi mixed with English)", "hi-IN", "Latin, not Devanagari"),
@@ -65,11 +70,11 @@ def read_back_sentence(language: str, supplier: str, received: int, damaged: int
 def approval_sentence(language: str, status: str, approver: str, receipt: str, reason: str) -> str:
     key = "failed" if status == "failed" else "approved" if status in {"done", "approved"} else "rejected"
     templates = {
-        "English": {"failed": f"{approver} approved, but a step failed. Your manager has been notified.", "approved": f"{approver} approved. Receipt {receipt} is ready and the claim was sent.", "rejected": f"{approver} rejected the request. {reason}"},
-        "Hinglish": {"failed": f"{approver} ne approve kiya, lekin ek step fail hua. Manager ko bata diya hai.", "approved": f"Ho gaya. Receipt {receipt}, claim bheja gaya, {approver} ne approve kiya.", "rejected": f"{approver} ne request reject ki. {reason}"},
-        "हिंदी": {"failed": f"{approver} ने मंज़ूरी दी, लेकिन एक चरण विफल हुआ। प्रबंधक को सूचित किया गया है।", "approved": f"{approver} ने मंज़ूरी दी। रसीद {receipt} तैयार है और दावा भेज दिया गया है।", "rejected": f"{approver} ने अनुरोध अस्वीकार कर दिया। {reason}"},
-        "తెలుగు": {"failed": f"{approver} ఆమోదించారు, కానీ ఒక దశ విఫలమైంది. మేనేజర్‌కు తెలియజేశాం.", "approved": f"{approver} ఆమోదించారు. రశీదు {receipt} సిద్ధమైంది, క్లెయిమ్ పంపబడింది.", "rejected": f"{approver} అభ్యర్థనను తిరస్కరించారు. {reason}"},
-        "தமிழ்": {"failed": f"{approver} ஒப்புதல் அளித்தார், ஆனால் ஒரு படி தோல்வியடைந்தது. மேலாளருக்குத் தெரிவிக்கப்பட்டது.", "approved": f"{approver} ஒப்புதல் அளித்தார். ரசீது {receipt} தயார், கோரிக்கை அனுப்பப்பட்டது.", "rejected": f"{approver} கோரிக்கையை நிராகரித்தார். {reason}"},
+        "English": {"failed": f"{approver} approved, but a step failed. Your manager has been notified.", "approved": f"{approver} approved. Receipt {receipt} is ready.", "rejected": f"{approver} rejected the request. {reason}"},
+        "Hinglish": {"failed": f"{approver} ne approve kiya, lekin ek step fail hua. Manager ko bata diya hai.", "approved": f"Ho gaya. Receipt {receipt}, record taiyaar hai, {approver} ne approve kiya.", "rejected": f"{approver} ne request reject ki. {reason}"},
+        "हिंदी": {"failed": f"{approver} ने मंज़ूरी दी, लेकिन एक चरण विफल हुआ। प्रबंधक को सूचित किया गया है।", "approved": f"{approver} ने मंज़ूरी दी। रसीद {receipt} तैयार है।", "rejected": f"{approver} ने अनुरोध अस्वीकार कर दिया। {reason}"},
+        "తెలుగు": {"failed": f"{approver} ఆమోదించారు, కానీ ఒక దశ విఫలమైంది. మేనేజర్‌కు తెలియజేశాం.", "approved": f"{approver} ఆమోదించారు. రశీదు {receipt} సిద్ధమైంది.", "rejected": f"{approver} అభ్యర్థనను తిరస్కరించారు. {reason}"},
+        "தமிழ்": {"failed": f"{approver} ஒப்புதல் அளித்தார், ஆனால் ஒரு படி தோல்வியடைந்தது. மேலாளருக்குத் தெரிவிக்கப்பட்டது.", "approved": f"{approver} ஒப்புதல் அளித்தார். ரசீது {receipt} தயார்.", "rejected": f"{approver} கோரிக்கையை நிராகரித்தார். {reason}"},
     }
     return templates[normalize_language(language)][key]
 
