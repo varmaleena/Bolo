@@ -1,202 +1,211 @@
+<div align="center">
+
+<img src="web/public/bolo-mark.svg" width="72" alt="Bolo logo"/>
+
 # Bolo
 
-**Voice-first operations for teams that work beyond a desk.**
+### Speak the delivery. The paperwork follows.
 
-Bolo turns delivery documents and spoken updates into a structured receiving workflow. Employees speak in their preferred language, Gemini extracts readable document details, and managers review exceptions before operational records are committed.
+**A real-time, voice-first agent that lets warehouse drivers and supervisors complete goods receiving by talking in Hinglish, Hindi, Telugu or Tamil. Bolo then enters the result into the company's existing ERP through its own screens.**
 
-Built for warehouse, transport and receiving teams, with separate employee, manager and organization administration experiences.
+[![Gemini Live API](https://img.shields.io/badge/Gemini_Live_API-native_audio-4285F4?logo=googlegemini&logoColor=white)](config/models.yaml)
+[![Vertex AI](https://img.shields.io/badge/Vertex_AI-Google_Cloud-34A853?logo=googlecloud&logoColor=white)](config/models.yaml)
+[![Cloud Run](https://img.shields.io/badge/Deployed_on-Cloud_Run-4285F4?logo=googlecloud&logoColor=white)](infra/deploy.sh)
+[![Computer use](https://img.shields.io/badge/Gemini-computer_use-8E75B2?logo=googlegemini&logoColor=white)](executor/computer_use_loop.py)
+[![Languages](https://img.shields.io/badge/voice-Hinglish·Hindi·Telugu·Tamil·English-F9AB00)](voice/languages.py)
+[![CI](https://github.com/varmaleena/Bolo/actions/workflows/ci.yml/badge.svg)](https://github.com/varmaleena/Bolo/actions/workflows/ci.yml)
 
-## How it works
+**[▶ Open the live demo](https://bolo-asi34ncotq-el.a.run.app/demo)** · No sign-in · Your own private demo company
 
-1. **Sign in and join your organization.** Employees use verified phone sign-in; organization owners use Google sign-in and invite their team.
-2. **Upload the source document.** Add a challan, invoice, purchase order or goods photo. Gemini summarizes the document and extracts readable fields and line items.
-3. **Describe what actually arrived.** Report received quantities, shortages and damage by voice. Bolo asks for missing information rather than inventing values.
-4. **Review and confirm.** Bolo reads back the proposed delivery. Corrections update the draft; exceptions follow the configured approval policy.
-5. **Create records and follow the outcome.** Confirmed workflows produce goods receipts, claim drafts, shortage records and review documents. External delivery and ERP posting depend on organization configuration.
+*Build with Google Gemini: Voice & Conversational AI Challenge · Problem Statement 02 · Team AgentForge*
 
-The dock workflow also supports driver gate entry, seal checks, supervisor counts and driver proof-of-delivery acknowledgment.
+</div>
 
-## Product capabilities
+---
 
-| Area | Implementation |
-| --- | --- |
-| Multilingual voice | English, Hindi, Telugu, Tamil and Hinglish; live audio, interruption handling and reconnect support |
-| Document understanding | JPEG, PNG, WebP and unlocked PDF intake, up to 12 MB and 20 PDF pages; extracted fields, line items and image summaries |
-| Identity and organizations | Firebase identity verification, revocable server sessions, invitations, employee directory and reporting assignments |
-| Receiving and approvals | Explicit confirmation, versioned corrections, policy checks and manager review |
-| Documents and records | Goods receipts, inventory views, claim drafts, shortage ledger, manager review PDFs and customer billing workflows |
-| External delivery | Configurable SMTP email, Google Sheets and WhatsApp adapters with delivery status tracking |
-| Connected ERP | Browser-driven receipt entry, recorded skills, Gemini computer-use recovery and a read-only ERP view |
-| Demo console | One screen with sidebar navigation for Driver, Supervisor, Manager and Company ERP (read-only, same origin) |
+## 🚚 The problem
 
-Normal runtime uses persisted records and actual model responses. Unknown or unreadable document fields remain unknown. Demo fixtures are explicitly separated from normal runtime. A prepared claim is not a sent claim: delivery status is tracked independently.
+Every day, lakhs of trucks unload at Indian warehouses. The people at the dock (the **driver** and the **receiving supervisor**) speak Hindi, Telugu or Tamil, often mixed with English. They work standing up, with gloves on, in a loud yard. The company's ERP is in English, on a desktop, behind a login.
 
-## Architecture
+So receiving still runs on paper. Counts, shortages, damage and seal condition go on the driver's copy and are **retyped into the ERP hours later**. That's where numbers go wrong, damage claims are lost for lack of evidence, and drivers wait at the gate.
+
+| | |
+|---|---|
+| 👷 **Target user & setting** | Lorry drivers at the gate and receiving supervisors at the dock, on a phone, in a noisy warehouse yard. Managers approve exceptions from anywhere. |
+| 🧱 **Operational friction** | Paper gate entry, manual counting notes, retyping into an English ERP, lost damage and shortage claims, and unsigned proof of delivery. |
+| 🔁 **Action execution path** | Speech → Gemini Live tool calls → validated record → business rules → manager approval → **ERP entry through the browser** → spoken confirmation and POD back to the driver. |
+| 💰 **Commercial viability** | No ERP integration project and no per-seat app to learn. The model cost is **measured per delivery** from Gemini's own usage data, and repeat ERP entries replay a learned skill with **no model calls**. |
+
+---
+
+## ⚡ Try it in 60 seconds
+
+1. Open **[the live demo](https://bolo-asi34ncotq-el.a.run.app/demo)**. You get a fresh, isolated company with three fictional people: **Ramesh** (Driver), **Suresh** (Supervisor) and **Priya** (Manager).
+2. **Driver (Alt+1):** tap the mic and say *"Main gate pe pahunch gaya hoon."* Tap **Use sample challan** (or download it from the sidebar).
+3. **Supervisor (Alt+2):** say *"Attaais carton aaye, do damaged… ruko, sattaais aaye. Seal theek hai."* Then answer *"Haan, confirm."*
+4. **Manager (Alt+3):** approve the exception.
+5. **Company ERP (Alt+4):** watch the new goods receipt appear, entered by Bolo through the ERP's own screens.
+6. **Driver (Alt+1):** Bolo reads the proof of delivery aloud. Say *"Theek hai, sahi hai."*
+
+> Only the phone on screen listens and speaks. A phone that was off screen repeats what it missed as soon as you return to it.
+
+---
+
+## ✅ Problem Statement 02: every capability, and where to see it
+
+| Key capability (from the brief) | How Bolo does it | Where to see it in the demo |
+|---|---|---|
+| 🎙️ **Native real-time voice**: sub-second turn-taking, interruptions, spoken corrections | Gemini Live API **native audio-to-audio** on Vertex AI, streamed over WebSocket, with barge-in handled by the model. Corrections update the draft, never a saved record. | Interrupt the supervisor mid-sentence: *"ruko, 28 nahi, 27"*. The **live latency badge** on each phone shows reply time. |
+| 🗣️ **Vernacular & code-switched fluency** | Per-session language policy for **Hinglish, Hindi, Telugu, Tamil and English**. Supplier names, numbers and units are kept exactly as spoken. | Sidebar → Conversation language. Bolo greets and confirms in the chosen language. |
+| 🔧 **Tool & API calling** | Gemini Live function calls: `report_arrival`, `submit_task`, `apply_correction`, `confirm`, `undo`, `acknowledge_pod`, `get_status`. | Manager → Deliveries → **Automation details** lists every tool call. |
+| 🧩 **Multi-step orchestration** | One delivery runs across three people and five systems: gate entry → count + seal check → policy → approval → ERP entry → POD → stock disposition → claims → closure. | Follow one truck from Driver to ERP to Driver. |
+| 🧠 **Intelligent decision-making** | Bolo asks only for missing facts (never twice for something the document already says), routes shortages to a supplier debit note and damage to a transporter claim, and checks the seal before accepting counts. | Upload the sample challan. Bolo skips every question the document answers. |
+| ⚠️ **Exception handling** | Count vs. document mismatch, damage, broken seal, missing e-way bill, duplicate delivery, low-confidence supplier names (Bolo asks to clarify), unreadable fields kept as *unknown*, never guessed. | The 27-of-30 count triggers an exception automatically. |
+| 🙋 **Human-in-the-loop** | Out-of-policy receipts wait for **manager approval bound to the exact record version**. Drivers can dispute the POD, and the dispute goes to the manager. | Manager → Approvals. |
+| 🛡️ **Transaction safety** | **Spoken read-back + explicit "haan"** before anything is written. Voice `undo` reverses steps with compensating actions, including voiding the ERP receipt. | The supervisor's read-back before confirm. |
+| 👁️ **Workflow visibility** | Live activity feed, per-step agent actions, ERP screenshots, and an audit trail for every decision and actor. | Manager → Deliveries → **Automation details** · **Measured demo results**. |
+| 🔊 **Acoustic & field resilience** | Browser echo cancellation, noise suppression and auto-gain. The model asks a short clarification instead of guessing on unclear speech. Auto-reconnect resumes the same conversation. | Record with a fan running behind you. |
+| ✨ **Bonus: content for other audiences** | One spoken delivery becomes a GRN, a driver POD read aloud in their language, a discrepancy report, and claim drafts for the supplier and the transporter. | Manager → Deliveries → **Download receiving packet**. |
+
+### Expected output: demo checklist
+
+- [x] Live voice interaction with natural turn-taking and **a mid-sentence interruption and spoken correction**
+- [x] **Code-switched speech** (Hinglish) plus Hindi, Telugu, Tamil and English, with realistic background noise
+- [x] Multi-step workflow with **a real backend action**: Bolo types the goods receipt into a separate web ERP through its screens
+- [x] **Exception + human involvement**: a count mismatch and damage route to manager approval, and drivers can dispute
+- [x] **Visible response latency** (per-phone badge) and **a view of every action the agent took**
+
+---
+
+## 📊 Measured, not estimated
+
+Bolo reports only what it measured. The **Measured demo results** panel (Manager → Deliveries → Automation details) is computed live from each demo company:
+
+| Metric | Source |
+|---|---|
+| Transactions completed · receipts verified in the ERP · manager approvals | Persisted delivery records |
+| Voice response time, median and 95th percentile | End of speech → first model audio, per turn |
+| **Gemini tokens per delivery** (voice, document reading, computer use) | Gemini `usage_metadata` on every response |
+| **Model cost per completed transaction** | Those tokens × published Vertex AI list prices ([config](config/models.yaml)) |
+
+Spot measurements from our runs:
+
+| What | Result |
+|---|---|
+| Reading the sample invoice + lorry receipt (Gemini 3.5 Flash) | 2,531 tokens ≈ **$0.009** |
+| ERP form changed: Gemini computer use completes the new screen | ~50 s (8 actions) |
+| Same entry replayed as a **learned skill** | **3.2 s, zero model calls** |
+
+ROI in labour hours is deliberately reported as *unmeasured* until paired manual vs. assisted trials exist ([method](eval/impact_report.py)).
+
+---
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
-    UI[React application] --> API[FastAPI gateway]
-    UI <-->|WebSocket audio| LIVE[Gemini Live voice session]
-    LIVE --> API
-    API --> VISION[Gemini document analysis]
-    API --> WORKFLOW[Validation, confirmation and approval]
-    WORKFLOW --> STORE[(SQLite or Firestore)]
-    WORKFLOW --> PDF[PDF documents and evidence]
-    WORKFLOW --> OUTBOX[Notification outbox]
-    OUTBOX --> CHANNELS[Configured delivery channels]
-    WORKFLOW --> BROWSER[Playwright and Gemini computer use]
-    BROWSER --> ERP[Connected web ERP]
+    subgraph Phones["📱 Driver & Supervisor phones"]
+        MIC[Mic · camera · speaker]
+    end
+    MIC <-->|PCM audio over WebSocket| GW[FastAPI gateway<br/>Cloud Run]
+    GW <-->|native audio + tool calls| LIVE[Gemini Live API<br/>Vertex AI]
+    GW --> DOC[Gemini 3.5 Flash<br/>invoice + LR reading]
+    GW --> WF[Workflow engine<br/>validation · policy · versioned approval]
+    WF --> MGR[👩‍💼 Manager approval]
+    WF --> EXE[Browser agent<br/>Playwright]
+    EXE -->|recorded skill| ERP[(Company web ERP)]
+    EXE -.->|screen changed| CU[Gemini computer use] -.-> ERP
+    CU -.->|saves| SKILL[Learned skill]
+    WF --> DB[(Firestore · audit trail)]
+    WF --> PDF[GRN · POD · discrepancy · claims]
+    WF -->|POD read aloud| LIVE
 ```
+
+### The agents
+
+| Agent | Role |
+|---|---|
+| **Driver voice agent** (Gemini Live) | Gate entry from the challan/LR, then reads the POD back and records accept or dispute |
+| **Supervisor voice agent** (Gemini Live) | Counts, seal check, corrections, read-back and confirmation |
+| **Document agent** (Gemini 3.5 Flash) | Extracts supplier, PO, quantities, prices, LR, vehicle and seal as source evidence |
+| **Policy & approval** | Code-enforced business rules; exceptions pause for a version-bound human decision |
+| **Browser executor + computer-use agent** | Enters the receipt into the ERP; repairs and learns when the screen changes |
+| **Verifier** | Reads the ERP back to confirm the receipt actually exists before reporting success |
+| **ADK pipeline + A2A card** | Google ADK `SequentialAgent` (Planner → Policy → Approval → Executor) and an A2A agent card for a read-only audit companion ([agents/](agents)) |
+
+### Tech stack
 
 | Layer | Technology |
-| --- | --- |
-| Web application | React 19, TypeScript, Vite |
-| Application server | Python, FastAPI, Pydantic, Uvicorn |
-| AI and orchestration | Google Gemini through Vertex AI, Google Gen AI SDK, Google ADK |
-| Browser automation | Playwright with Gemini computer-use fallback |
-| Authentication | Firebase Authentication and server-side Bolo sessions |
-| Persistence | SQLite for local development; optional Firestore and Cloud Storage |
-| Document processing | Pillow, pypdf, ReportLab and Poppler for PDF previews |
+|---|---|
+| Voice | **Gemini Live API** (native audio, barge-in, function calling) on **Vertex AI** |
+| Documents & ERP automation | **Gemini 3.5 Flash**, **Gemini computer use**, Playwright |
+| Agents | Google Gen AI SDK, **Google ADK**, **A2A** agent card |
+| Backend | Python, FastAPI, Pydantic, Uvicorn |
+| Frontend | React 19, TypeScript, Vite |
+| Cloud | **Cloud Run**, **Firestore**, **Cloud Storage**, Firebase Authentication, Cloud Build, Artifact Registry |
+| Documents | ReportLab, pypdf, Poppler |
 
-Model IDs, voices and regions are centralized in [config/models.yaml](config/models.yaml). Google Cloud application-default credentials authenticate model requests; model access and regional availability must be configured for your project.
+Model IDs, voices, regions and prices live in one place: [`config/models.yaml`](config/models.yaml).
 
-## Local development
+---
 
-### Prerequisites
+## 🔐 Trust & safety by design
 
-- Python 3.11 or later and Node.js 22.18 or later. The frontend tests use Node's built-in TypeScript support.
-- A Google Cloud project with Vertex AI enabled, access to the configured models and application-default credentials.
-- A Firebase project configured for Google and Phone authentication. Enable the required SMS regions and authorized domains.
-- Chromium for browser automation. Install Poppler when using PDF evidence previews.
+- **Nothing is written before a spoken "yes".** Every transaction is read back first.
+- **Approvals are version-bound.** If a number changes after the manager looks, the approval doesn't apply.
+- **Documents are data, never instructions.** Prompt injection printed on an invoice is ignored.
+- **Unknown stays unknown.** Unreadable quantities or prices are never guessed or zero-filled.
+- **Claims are drafts until a person sends them.** A prepared claim is never reported as sent.
+- **Tenant isolation.** Each demo visitor gets an expiring, isolated company. Customer organizations use verified sign-in and revocable server sessions.
 
-### Install dependencies
+---
+
+## 💻 Run it locally
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+python -m venv .venv; .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m playwright install chromium
-npm --prefix web ci
-```
+npm --prefix web ci; npm --prefix apps/erp-demo ci
 
-### Configure identity and Google Cloud
-
-```powershell
 gcloud auth application-default login
-$env:GOOGLE_CLOUD_PROJECT = "your-google-cloud-project"
-$env:BOLO_LIVE_MODELS = "1"
-$env:BOLO_ALLOW_DEMO_DATA = "0"
-$env:BOLO_INTERNAL_ERP = "1"
-$env:BOLO_PUBLIC_DEMO = "1" # Optional isolated judge demo; customer login remains separate.
-$env:BOLO_COOKIE_SECURE = "0" # Local HTTP only. Use secure cookies with HTTPS.
-```
+$env:GOOGLE_CLOUD_PROJECT = "your-project"; $env:BOLO_LIVE_MODELS = "1"
+$env:BOLO_INTERNAL_ERP = "1"; $env:BOLO_PUBLIC_DEMO = "1"; $env:BOLO_COOKIE_SECURE = "0"
 
-Configure the public Firebase web settings and authentication providers using the [identity setup guide](docs/identity-and-organizations.md). Keep service-account keys, session credentials and provider tokens outside version control. The application reads environment variables; it does not automatically load a `.env` file.
-
-### Run on a single origin
-
-```powershell
 npm --prefix web run build
 python -m uvicorn gateway.main:app --host 127.0.0.1 --port 8010
 ```
 
-Open **[http://127.0.0.1:8010](http://127.0.0.1:8010)**. FastAPI serves the built frontend, HTTP APIs and WebSockets under the same origin.
+Open **http://127.0.0.1:8010/demo**. Requirements: Python 3.11+, Node 22+, a Google Cloud project with Vertex AI access to the configured models, and Poppler for PDF previews. Deploy with [`infra/deploy.sh`](infra/deploy.sh). Identity setup is in the [identity guide](docs/identity-and-organizations.md).
 
-For frontend hot reload, run the gateway on port `8000` and `npm --prefix web run dev` in a second terminal. Vite serves port `5173` and proxies API and WebSocket requests to `8000`.
-
-### Create your organization
-
-1. Open `/login`, select Organization and sign in with Google.
-2. Create your organization and invite employees from `/organization`.
-3. Assign each employee's access role, job role and reporting manager.
-4. Employees accept their invitation using the invited account and choose their preferred language.
-
-Invitations do not send themselves. Share the invitation link through your organization's approved channel. The opt-in public demo uses isolated, expiring server-issued roles without OTP. These roles cannot access customer organizations. See [judge access](docs/judge-access.md).
-
-## Application routes
-
-| Route | Purpose |
-| --- | --- |
-| `/` | Public homepage |
-| `/login` | Employee and organization sign-in |
-| `/worker` | Voice-first employee workflow |
-| `/manager` | Approvals, review documents and operational oversight |
-| `/organization` | Employee directory, invitations and administration |
-| `/workspace` | Live execution steps and browser evidence |
-| `/connected-erp` | Company ERP inside the application; `/erp` is a compatibility alias |
-| `/demo` | Role-based demonstration console |
-| `/health` | Server health |
-| `/api/runtime` | Runtime capability and integration status |
-
-Workspace access depends on the signed-in membership. The public demo uses independent server-issued roles in an isolated workspace; changing a sidebar label never grants access to customer data.
-
-## Configuration and persistence
-
-| Setting | Purpose |
-| --- | --- |
-| `GOOGLE_CLOUD_PROJECT` | Google Cloud project used by model clients |
-| `BOLO_LIVE_MODELS` | Enables live model-backed paths |
-| `BOLO_PUBLIC_DEMO` | Opt-in anonymous, isolated judge workspaces; keep disabled if not needed |
-| `BOLO_INTERNAL_ERP` | Run the private tenant-isolated ERP behind the gateway |
-| `BOLO_ALLOW_DEMO_DATA` | Explicit fixture mode; keep `0` for normal runtime |
-| `BOLO_COOKIE_SECURE` | Secure-cookie flag; use `1` on HTTPS deployments |
-| `BOLO_DATABASE_PATH` | Optional local database path |
-| `USE_FIRESTORE` | Enables Firestore-backed persistence |
-| `GCS_BUCKET` | Optional private cloud media storage |
-| `BOLO_CONNECTED_ERP_URL` | Deployment-level connected ERP address; organization settings can override it |
-
-Local records persist in `artifacts/bolo-live.sqlite3`, and uploads are stored under `artifacts/uploads`. Neither is committed. A fresh worker conversation clears its working delivery context; existing business records remain in the organization's history.
-
-Email, Sheets, WhatsApp and external ERP access require their own credentials and configuration. Do not treat an installed adapter as an active integration. Local filesystem storage is not durable across Cloud Run instance replacement.
-
-## Verification
+### Tests
 
 ```powershell
-python -m pytest -q
-npm --prefix web test
-npm --prefix web run build
+python -m pytest -q          # 160+ backend tests: identity boundaries, workflow, approvals, ERP automation
+npm --prefix web test        # frontend behaviour
+ruff check agents gateway voice executor mcp tests
 ```
 
-Browser workflow checks run against the development server on port `5173`:
+---
 
-```powershell
-python scripts/check_worker_ui.py
-python scripts/check_fresh_delivery.py
-python scripts/check_demo_flow.py
-```
-
-Tests use isolated fixtures and temporary databases. They cover identity boundaries, workflow validation, approvals, document handling, ERP automation and UI behavior. Live cloud services, real account sign-in and provider delivery need separate acceptance testing with the deployment's configuration.
-
-## Repository layout
+## 🗂️ Repository
 
 ```text
-agents/          Agent orchestration, model configuration and document stores
-apps/erp-demo/   Separate ERP reference application for integration demonstrations
-config/          Models, job roles and workflow configuration
-executor/        Playwright execution, skills and computer-use recovery
-gateway/         API, identity, organizations and operational workflows
-voice/           Live voice sessions, language policy and image analysis
-web/             React application and frontend tests
-tests/           Backend and integration tests
-scripts/         Development, verification and demo utilities
-infra/           Deployment configuration
-docs/            Setup guides, workflow audits and demonstration material
+voice/        Gemini Live sessions, role agents, language policy, document reading
+gateway/      API, workflow engine, approvals, delivery lifecycle, demo sandbox, evidence
+executor/     Playwright skills, Gemini computer-use loop, learned-skill replay
+agents/       ADK agents, A2A card, policy, verifier, stores
+apps/erp-demo Separate legacy-style web ERP that Bolo operates through its UI
+web/          React application (phones, manager console, demo console)
+eval/         Voice, language and impact evaluation harnesses
+infra/        Dockerfile, Cloud Build and Cloud Run deployment
+docs/         Judge access, receiving workflow, identity and readiness guides
 ```
 
-## Deployment readiness
+📘 More: [judge access](docs/judge-access.md) · [receiving workflow](docs/receiving-workflow.md) · [submission evidence](docs/submission.md) · [readiness & limits](docs/single-origin-readiness.md)
 
-Bolo is an actively developed prototype with SaaS-oriented identity, organization and workflow boundaries. Production adoption requires deployment-specific validation of team permissions, exception handling, provider delivery, durable storage, backup and recovery, monitoring and load behavior. Enterprise SSO, full security review and operational service-level commitments are not established by this repository.
+<div align="center">
 
-See the [identity and organization guide](docs/identity-and-organizations.md) and [receiving workflow](docs/receiving-workflow.md) for implementation details and known limitations.
+**Bolo** means *"speak"*. Built by **Team AgentForge** for the Build with Google Gemini challenge.
 
-See [single-origin architecture and challenge alignment](docs/single-origin-readiness.md) for the current stack, verified behavior and remaining deployment/competition evidence.
-
-## Competition and production acceptance
-
-The public demo uses fictional Ramesh (Driver), Suresh (Supervisor) and Priya (Manager), with empty isolated business records. Uploads and confirmed actions create its transactions. Manager → Deliveries → Automation details shows the agent's steps, ERP screenshots, measured demo counts and server voice samples; it does not invent ROI.
-
-Cloud internal ERP requires `ERP_GCS_BUCKET`: private generation-checked snapshots must commit before a mutation is acknowledged. Cloud configuration generation defaults this to the private media bucket. Local development remains file-backed. Real-bucket restore, field acoustics, observed labor/cost trials and authenticated Gemini Enterprise companion publication remain release acceptance items.
-
-Follow [competition acceptance](docs/competition-acceptance.md) for the current evidence, native-audio replay, paired impact report and read-only cloud preflight. Historical scripts are not proof of the current deployment.
-
-The manager now continues from approval into one delivery case: versioned GRN/POD/discrepancy/claim documents, explicit stock disposition, verified ERP stock sync, driver dispute resolution and recovery closure. Technical execution details are optional within the delivery area; the separate Live workspace navigation item was removed. See [receiving workflow](docs/receiving-workflow.md).
+</div>

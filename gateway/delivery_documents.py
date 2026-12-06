@@ -1,6 +1,5 @@
 """Manager review documents derived from actual source documents and confirmed work."""
 from __future__ import annotations
-from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
 

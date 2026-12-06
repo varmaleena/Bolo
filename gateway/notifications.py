@@ -1,6 +1,5 @@
 """Durable inbox, reminders and explicitly configured external document delivery."""
 import asyncio
-import copy
 import hashlib
 import hmac
 import json
@@ -15,7 +14,7 @@ from fastapi import APIRouter,HTTPException,Request,Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel,Field
 from agents.firestore_schema import get_store
-from agents.transactions import put,check
+from agents.transactions import put
 from gateway.identity import current_identity,can_access_record
 
 router=APIRouter();log=logging.getLogger(__name__)

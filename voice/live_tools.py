@@ -8,7 +8,6 @@ from google.genai import types
 
 from agents.contracts import TaskEntities
 from agents.firestore_schema import Collections, InMemoryFirestoreStore, get_store, task_steps_collection
-from agents.model_config import load_models_config
 from executor.audit import write_audit_event
 from mcp.data_server import lookup_po, lookup_supplier
 from voice.languages import language_rule, speech_config, read_back_sentence, ASSISTANT_ROLE_RULE
@@ -126,8 +125,6 @@ def build_live_connect_config(
     language: str = "English",
 ) -> types.LiveConnectConfig:
     """Build Gemini LiveConnectConfig using config/models.yaml (never hard-coded)."""
-    cfg = load_models_config()
-    voice_cfg = cfg["models"]["voice_live"]
     lang_rule = language_rule(language)
     return types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],

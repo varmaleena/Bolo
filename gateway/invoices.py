@@ -1,10 +1,7 @@
 """Explicit customer billing, immutable issued invoices and full credit notes."""
 import hashlib
 import json
-import re
-import uuid
 from decimal import Decimal,ROUND_HALF_UP
-from io import BytesIO
 from fastapi import APIRouter,HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel,Field,field_validator

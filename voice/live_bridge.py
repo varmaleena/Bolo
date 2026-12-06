@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 from voice.languages import send_live_text
-from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 

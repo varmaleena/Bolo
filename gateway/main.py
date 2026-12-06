@@ -40,7 +40,7 @@ from gateway.notifier import NotificationService, WebPushAdapter, WhatsAppCloudA
 from gateway.storage import MediaStorage, MediaStorageError
 from mcp.audit_server import query_audit
 from mcp.data_server import lookup_po
-from voice.challan import read_challan, validate_goods_photo, VisionAnalysisError, _prepare_image_part, _prepare_document_part
+from voice.challan import read_challan, VisionAnalysisError, _prepare_document_part
 from voice.live_agent import get_session as get_live_session, get_task_session, notify_task_outcome, register_task, run_live_agent, save_delivery_state
 from voice.live_bridge import run_live_audio_bridge
 from voice.live_tools import check_supplier_confidence, format_read_back, undo_task_steps
@@ -543,10 +543,8 @@ async def api_speak(req: SpeakRequest) -> Any:
         raise HTTPException(status_code=503, detail="Live audio synthesis disabled")
 
     from google.genai import types
-    from agents.model_config import get_model_id, get_vertex_genai_client, load_models_config
+    from agents.model_config import get_model_id, get_vertex_genai_client
 
-    cfg = load_models_config()
-    voice_name = cfg["models"]["voice_live"].get("voice_name", "Aoede")
     client = get_vertex_genai_client("voice_live")
     model_id = get_model_id("voice_live")
     live_cfg = types.LiveConnectConfig(
@@ -882,7 +880,6 @@ async def _analyze_upload_bounded(file: UploadFile, tenant_id: str, session_id: 
     elif result.document_type == "goods" and live is not None:
         live.damage_photo_url = image_url
         if invalidated:
-            changed=get_store().get_doc('tasks',invalidated)
             live.preview_version=None
             await live.send({'type':'preview_invalidated','task_id':invalidated})
 
@@ -1266,7 +1263,6 @@ async def api_undo(task_id: str, tenant_id: str = "demo-warehouse") -> dict[str,
 @app.get("/api/tasks")
 def api_list_tasks(tenant_id: str = "demo-warehouse") -> list[dict[str, Any]]:
     rows = get_store().query_docs(Collections.TASKS, {"tenant_id": tenant_id})
-    identity = current_identity.get()
     rows = scoped_rows(rows)
     return rows if demo_data_allowed() else [row for row in rows if row.get("runtime") == "first_party"]
 

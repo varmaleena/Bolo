@@ -5,7 +5,6 @@ import copy
 import hashlib
 import json
 import logging
-import math
 import re
 import time
 import uuid
@@ -309,7 +308,7 @@ async def execute_task(task,emit):
         writes.extend([put('tasks',tid,complete),put('workflow_jobs',tid,{**leased,'status':'done','lease_until':0,'completed_at':now()}),audit(running,'erp.delivery_recorded',{'version':running['plan']['version'],'gr_number':complete['gr_number'],'actor_uid':leased['actor_uid']})])
         fences=[check('tasks',tid,{'status':'running','plan.version':running['plan']['version']}),check('workflow_jobs',tid,{'status':'running','lease_token':token})]
         if not (await asyncio.to_thread(store.atomic_commit,writes,fences)): return outcome((await asyncio.to_thread(store.get_doc,'tasks',tid)))
-    except Exception as exc:
+    except Exception:
         log.exception('Delivery job failed: %s',tid)
         failed=leased['attempts']>=5
         retry={**leased,'status':'failed' if failed else 'pending','lease_until':0,'retry_at':time.time()+min(2**leased['attempts'],60),'error':'Processing failed; the transaction was not committed.'}

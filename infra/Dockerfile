@@ -35,7 +35,7 @@ COPY gateway/ gateway/
 COPY scripts/ scripts/
 COPY --from=web /web/dist web/dist
 COPY infra/start.sh /app/start.sh
-RUN chmod +x /app/start.sh && mkdir -p artifacts/uploads artifacts/screenshots apps/erp-demo/data
+RUN tr -d "\015" < /app/start.sh > /tmp/start.sh && mv /tmp/start.sh /app/start.sh && chmod +x /app/start.sh && mkdir -p artifacts/uploads artifacts/screenshots apps/erp-demo/data
 
 EXPOSE 8080
 CMD ["/app/start.sh"]

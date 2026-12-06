@@ -96,7 +96,9 @@ def test_gemini_numeric_money_is_accepted_without_accepting_boolean_or_nan():
 
 
 def test_signed_whatsapp_receipt_updates_delivery_and_rejects_forgery(store,monkeypatch):
-    import hashlib,hmac,json
+    import hashlib
+    import hmac
+    import json
     from fastapi.testclient import TestClient
     from gateway.main import app
     from gateway.notifications import reconcile_receipts

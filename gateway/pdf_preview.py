@@ -17,7 +17,8 @@ def first_page(path:Path,cache:Path):
         result=subprocess.run([renderer,'-f','1','-singlefile','-scale-to','1400','-png',str(path)],capture_output=True,timeout=20,check=True)
         if not result.stdout.startswith(b'\x89PNG') or len(result.stdout)>8*1024*1024: raise ValueError('Invalid thumbnail')
         cache.mkdir(parents=True,exist_ok=True)
-        import tempfile,os
+        import tempfile
+        import os
         with tempfile.NamedTemporaryFile(dir=cache,suffix='.tmp',delete=False) as output:
             temporary=Path(output.name);output.write(result.stdout)
         os.replace(temporary,target)
