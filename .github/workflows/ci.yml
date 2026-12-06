@@ -9,28 +9,25 @@ on:
 jobs:
   python-test-and-lint:
     runs-on: ubuntu-latest
+    # The production base image: same Python, Playwright and Chromium as Cloud Run.
+    container: mcr.microsoft.com/playwright/python:v1.54.0-jammy
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Install Poppler (PDF previews)
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+        run: apt-get update && apt-get install -y --no-install-recommends poppler-utils fonts-noto-core
       - name: Install Python dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt ruff
-      - name: Install Chromium for the browser executor
-        run: python -m playwright install --with-deps chromium
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt ruff
       - name: Install the demo ERP
         run: npm --prefix apps/erp-demo ci
       - name: Lint
         run: ruff check agents gateway voice executor mcp tests
       - name: Run unit tests
-        run: pytest -v
+        run: python3 -m pytest -v
 
   node-erp-check:
     runs-on: ubuntu-latest
