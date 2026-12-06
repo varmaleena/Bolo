@@ -19,6 +19,13 @@ SA="bolo-gateway@${PROJECT_ID}.iam.gserviceaccount.com"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/bolo:$(date +%Y%m%d-%H%M%S)"
 
 export PROJECT_ID
+# Cloud Run terminates HTTPS in front of the container, so the gateway sees plain HTTP. The service's own public
+# URLs are therefore listed as the browser origins it accepts for state-changing requests.
+service_urls() {
+  gcloud run services describe "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}"     --format 'value(metadata.annotations."run.googleapis.com/urls")' 2>/dev/null | tr -d '[]" ' || true
+}
+if [ -z "${BOLO_PUBLIC_ORIGINS:-}" ]; then BOLO_PUBLIC_ORIGINS="$(service_urls)"; fi
+export BOLO_PUBLIC_ORIGINS
 ENV_FILE="artifacts/local-run/cloud-run-env.json"
 python infra/runtime_config.py "${ENV_FILE}"
 
@@ -61,6 +68,11 @@ gcloud run deploy "${SERVICE}" \
   --memory 4Gi --cpu 2 --min-instances 1 --max-instances 1 --session-affinity \
   --no-cpu-throttling --timeout 3600 --concurrency 80 \
   --env-vars-file "${ENV_FILE}" "${DELIVERY_FLAGS[@]}"
+
+if [ -z "${BOLO_PUBLIC_ORIGINS}" ]; then
+  # First deployment: the URLs exist only now.
+  gcloud run services update "${SERVICE}" --region "${REGION}" --update-env-vars "^@^BOLO_PUBLIC_ORIGINS=$(service_urls)"
+fi
 
 URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --format 'value(status.url)')"
 echo "Deployed: ${URL}"
