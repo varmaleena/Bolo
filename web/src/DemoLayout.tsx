@@ -73,6 +73,7 @@ function useDockStatus(ready: boolean) {
 
 let openingDemo: Promise<{language?:string}> | null = null;
 export default function DemoLayout() {
+  const [mobileOptions,setMobileOptions]=useState(false);
   const [ready,setReady] = useState(false);
   const [openError,setOpenError] = useState("");
   const [demoLanguage,setDemoLanguage] = useState("English");
@@ -167,6 +168,7 @@ export default function DemoLayout() {
       // The ERP is a separate system: reload so it shows the receipts Bolo entered since it was last opened.
       try { frames.current.erp?.contentWindow?.location.reload(); } catch { /* not loaded yet */ }
     }
+    setMobileOptions(false);
     setView(v);
     setVisited(old=>old.includes(v)?old:[...old,v]);
     history.replaceState(null, "", `#${v}`);
@@ -202,7 +204,8 @@ export default function DemoLayout() {
 
   return (
     <div className="demo-shell">
-      <nav className="demo-nav" aria-label="Demo screens">
+      <nav className={`demo-nav ${mobileOptions ? "mobile-options-open" : ""}`} aria-label="Demo screens">
+        <button className="demo-options-toggle" aria-expanded={mobileOptions} onClick={()=>setMobileOptions(open=>!open)}>{mobileOptions ? "Close options" : "Options"}</button>
         <a className="demo-brand" href="/" aria-label="Bolo home"><span className="logo-mark"><IconBolo /></span><span className="demo-brand-copy"><strong>Bolo</strong><small>{org || "Demo workspace"}</small></span></a>
         {orgs.size > 1 && <div className="demo-warn">Screens are signed in to different organizations.</div>}
         {PANELS.map((p, i) => {

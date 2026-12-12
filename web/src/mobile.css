@@ -1,0 +1,111 @@
+/* Real handsets use the screen directly; device hardware is desktop presentation only. */
+.demo-options-toggle { display:none; }
+@media (max-width:760px) {
+ html { -webkit-text-size-adjust:100%; }
+ body { font-size:15px; }
+ button,a,input,select,textarea { -webkit-tap-highlight-color:transparent; }
+ input:not([type=checkbox]):not([type=radio]),select,textarea { font-size:16px!important; }
+ button,.btn-primary,.btn-outline { min-height:44px; }
+ :focus-visible { outline:3px solid #6366f1;outline-offset:3px; }
+ #root,.screen-layout,.screen-content { min-width:0; }
+ .phone-fit { width:100%;height:100%;min-height:0;overflow:hidden; }
+ .phone { position:static;inset:auto;width:100%;height:100%;min-height:0;transform:none;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none; }
+ .phone-screen,.auth-stage .phone-screen { width:100%;height:100%;border-radius:0; }
+ .phone-status,.phone-home,.phone-btn,.iphone-statusbar,.employee-preview-label,.ios-home-indicator,
+ .iphone-btn-left-1,.iphone-btn-left-2,.iphone-btn-left-3,.iphone-btn-right { display:none!important; }
+ .phone-app { width:100%;height:100%;min-height:0; }
+ .phone-app>div { min-width:0;width:100%; }
+ .regular-device-stage { height:calc(var(--workspace-height,100dvh) - 60px);padding:0; }
+ .auth-stage { height:100dvh;padding:0; }
+ .worker-phone-stage,.regular-device-stage .worker-phone-stage { padding:0;min-height:0;height:100%; }
+ .worker-phone-stage .iphone-hardware-wrap { width:100%;max-width:none;height:100%; }
+ .worker-phone-stage .iphone-shell { width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:0;box-shadow:none; }
+ .worker-phone-stage .iphone-subheader { padding:14px 16px;flex:none; }
+ .worker-phone-stage .iphone-subheader strong { font-size:15px; }
+ .worker-phone-stage .iphone-chat { padding:16px;gap:14px;overscroll-behavior:contain;scroll-padding-bottom:20px; }
+ .chat-bubble { font-size:15px;line-height:1.65;max-width:94%;overflow-wrap:anywhere; }
+ .chat-confirm-card,.sample-challan { padding:16px;border-radius:18px; }
+ .worker-progress { padding:10px 8px; }
+ .worker-progress li { font-size:11px;line-height:1.4;min-width:0; }
+ .voice-status-line { font-size:12px;padding:10px 16px; }
+ .voice-entry-prompt { padding:10px 16px; }
+ .voice-entry-prompt p { font-size:12px; }
+ .worker-phone-stage .wispr-dock { grid-template-columns:88px minmax(0,1fr);gap:8px;padding:10px 12px max(12px,env(safe-area-inset-bottom));background:rgba(248,249,255,.96); }
+ .worker-phone-stage .phone-capture-tools .icon-btn { width:40px;min-width:40px;height:44px; }
+ .worker-phone-stage .wispr-pill { min-height:54px;padding-left:12px; }
+ .worker-phone-stage .wispr-input { min-width:0;width:100%; }
+ .dock-form { gap:10px; }
+ .dock-form input { min-height:48px;padding:12px; }
+ .dock-panel { gap:12px; }
+ .dock-panel p { font-size:14px;line-height:1.6; }
+ .sample-challan { gap:12px; }
+ .sample-challan p { font-size:13px; }
+ .sample-challan-actions { flex-wrap:wrap;gap:12px; }
+ /* Compact role navigation, with secondary controls revealed on demand. */
+ .demo-shell { height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden; }
+ .demo-nav { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px 12px;border:0;border-bottom:1px solid #303034;align-items:center;overflow-x:hidden;overflow-y:auto;max-height:55dvh; }
+ .demo-brand { display:flex;grid-column:1/4;padding:0 0 6px;gap:8px;min-width:0; }
+ .demo-brand .logo-mark { width:28px;height:28px;padding:5px;border-radius:9px; }
+ .demo-brand-copy strong { font-size:18px; }
+ .demo-brand-copy small { display:none; }
+ .demo-options-toggle { display:block;grid-column:4;grid-row:1;background:transparent;border:1px solid #52525b;border-radius:10px;color:#fafafa;font:inherit;font-size:12px;padding:8px 4px; }
+ .demo-nav>.demo-pick { grid-row:2;min-height:44px;width:100%;padding:10px 4px;justify-content:center;border-radius:10px;gap:4px; }
+ .demo-pick-key,.demo-pick-text small,.demo-group,.demo-hint,.demo-guide,.demo-warn { display:none; }
+ .demo-pick-text b { font-size:12px;line-height:1.3;white-space:normal;text-align:center; }
+ .demo-badge { margin-left:0;min-width:16px;height:16px;padding:0 4px;font-size:10px; }
+ .demo-nav .demo-language,.demo-nav .demo-sample,.demo-nav .demo-fresh { display:none; }
+ .demo-nav.mobile-options-open .demo-language { display:grid;grid-column:1/-1;margin:8px 0;min-width:0; }
+ .demo-nav.mobile-options-open .demo-sample { display:flex;grid-column:1/-1;margin:0; }
+ .demo-nav.mobile-options-open .demo-fresh { display:block;grid-column:1/-1;margin:4px 0; }
+ .demo-nav>[role=alert] { grid-column:1/-1; }
+ .demo-stage,.demo-single { height:100%;min-height:0;padding:0;overflow:hidden; }
+ .demo-single .demo-col,.demo-single .demo-phone { width:100%;max-width:none;min-width:0;min-height:0;height:100%; }
+ .demo-frame { width:100%;height:100%;min-height:0;border:0;border-radius:0; }
+ /* A single navigation drawer, large enough to read and easy to dismiss. */
+ .screen-content { padding-top:60px; }
+ .screen-menu { inset:0 0 auto;display:flex;align-items:center;gap:12px;width:100%;height:60px;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:12px 20px;background:rgba(255,255,255,.96);font-size:15px;text-align:left; }
+ .screen-menu::before { content:'☰';font-size:22px;line-height:1; }
+ .screen-sidebar { width:min(320px,88vw);padding:24px 20px max(20px,env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain; }
+ .screen-sidebar .screen-link { min-height:50px;padding:14px 16px;font-size:16px; }
+ .screen-close { min-height:44px; }
+ .screen-home .screen-content { padding:0; }
+ /* Homepage: readable copy, stacked actions and an honest content preview. */
+ .nav-bar { min-height:64px;padding:12px 16px;gap:12px; }
+ .nav-actions { gap:8px; }
+ .nav-actions button { font-size:12px;min-height:40px;padding:8px 12px; }
+ .home-container { padding:36px 20px 32px; }
+ .home-title { font-size:clamp(30px,8vw,42px)!important;line-height:1.18;letter-spacing:-1.2px;margin:18px 0; }
+ .home-sub { font-size:16px;line-height:1.7;margin:0 auto 24px; }
+ .home-container .btn-primary,.home-container .btn-outline { min-height:50px;font-size:15px!important; }
+ .home-demo-card { margin-top:20px;padding:18px;border-radius:18px;gap:12px; }
+ .home-demo-card b { font-size:15px; }
+ .home-demo-card small { font-size:13px;line-height:1.65; }
+ .home-stage-3col { margin-top:32px;gap:20px; }
+ .home-stage-3col .iphone-hardware-wrap { width:100%;max-width:100%; }
+ .hero-iphone-peek { width:100%;max-width:100%;border:1px solid var(--border);border-radius:24px;box-shadow:none;height:auto;min-height:0;padding:24px; }
+ .hero-iphone-peek>.peek-statusbar { display:none; }
+ .frost-mini-card { padding:20px;border-radius:18px; }
+ .home-stage-3col .frost-action-pill { width:100%!important;min-height:72px; }
+ .manager-wrap,.organization-admin,.delivery-hub { padding:24px 16px;max-width:100%; }
+ .manager-header { display:flex;flex-direction:column;align-items:stretch;gap:16px; }
+ .manager-header h1,.organization-admin h1,.delivery-hub h1 { font-size:28px;line-height:1.2;letter-spacing:-.8px; }
+ .manager-header>div { display:flex;flex-wrap:wrap;gap:8px; }
+ .manager-header button { flex:1;font-size:13px;padding:10px 12px; }
+ .queue-toolbar { display:grid;grid-template-columns:1fr;gap:12px; }
+ .queue-toolbar label { min-width:0;width:100%; }
+ .clean-card { max-width:100%;overflow-wrap:anywhere; }
+ .delivery-hub-heading { gap:16px; }
+ .delivery-hub .clean-card { border-radius:18px;padding:18px; }
+ .delivery-actions>* { flex:1 1 100%;min-height:48px; }
+ .identity-page { padding:24px 16px;min-height:100%; }
+ .identity-card { width:100%;max-width:440px;margin:0 auto;padding:24px 20px;border-radius:20px;box-shadow:none; }
+ .identity-card h1 { font-size:28px;line-height:1.2; }
+ .identity-card p { font-size:15px;line-height:1.65; }
+ .identity-card button { min-height:48px; }
+}
+@media(max-width:360px) {
+ .dock-form { grid-template-columns:1fr; }
+ .demo-pick-text b { font-size:11px; }
+ .home-container { padding-inline:16px; }
+ .worker-phone-stage .wispr-dock { grid-template-columns:80px minmax(0,1fr);gap:4px;padding-inline:8px; }
+}

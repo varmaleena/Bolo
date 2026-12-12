@@ -11,6 +11,7 @@ import JudgeView from "./JudgeView";
 import "./styles.css";
 import "./workspace.css";
 import "./productShell.css";
+import "./mobile.css";
 const embedded = new URLSearchParams(window.location.search).has("embed");
 const path = window.location.pathname;
 const panel = new URLSearchParams(window.location.search).has("panel");
