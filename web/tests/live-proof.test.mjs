@@ -20,3 +20,30 @@ test('device voice proof includes scheduling delay once and excludes typed turns
   assert.equal(requests.length,1);assert.equal(events.at(-1).client_speech_end_ms,null);
  }finally{globalThis.fetch=originalFetch;}
 });
+
+test('blocked mobile audio never reports speaking and unlock repeats speech without tools',async()=>{
+ const events=[];const sent=[];let scheduled=0;
+ const agent=new LiveAgent({language:'English',worker:'Test',tenantId:'test',sessionId:'session',onEvent:event=>events.push(event)});
+ const ctx={state:'suspended',sampleRate:48000,destination:{},currentTime:0,
+  resume(){this.state='running';return Promise.resolve();},
+  createBuffer(){return {duration:.02,getChannelData:()=>new Float32Array(1)};},
+  createBufferSource(){return {connect(){},start(){scheduled++;},stop(){}};}};
+ agent.ctx=ctx;agent.connected=true;agent.sendContext=text=>sent.push(text);
+ assert.equal(agent.play('AAA='),null);
+ assert.equal(agent.speaking,false);assert.equal(scheduled,0);
+ assert.equal(events.at(-1).type,'audio_blocked');
+ agent.play('AAA=');assert.equal(events.filter(e=>e.type==='audio_blocked').length,1);
+ assert.equal(await agent.enableAudio(),true);
+ assert.equal(events.at(-1).type,'audio_unlocked');assert.equal(sent.length,1);
+ assert.match(sent[0],/Do not repeat or execute any tool action/);
+ agent.play('AAA=');assert.equal(agent.speaking,true);
+ assert.equal(await agent.enableAudio(),true);assert.equal(sent.length,1);
+});
+
+test('Safari interrupted audio offers recovery instead of silently queueing samples',()=>{
+ const events=[];
+ const agent=new LiveAgent({language:'English',worker:'Test',tenantId:'test',sessionId:'session',onEvent:e=>events.push(e)});
+ agent.ctx={state:'interrupted'};
+ assert.equal(agent.play('AAA='),null);assert.equal(agent.speaking,false);
+ assert.equal(events.at(-1).type,'audio_blocked');
+});

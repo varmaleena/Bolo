@@ -84,14 +84,42 @@ export class LiveAgent {
   }
 
   /** Start listening (needs a user gesture for audio playback and mic permission). */
+  private audioBlocked = false;
+  /** Must be called directly from a tap, before waiting for permission or the socket. */
+  async enableAudio() {
+    if (!this.ctx || this.ctx.state === "closed") {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      this.ctx = new AudioCtx();
+    }
+    const ctx=this.ctx;
+    try {
+      // Call resume in the gesture's stack, including Safari's interrupted state.
+      const resuming=ctx.state !== "running" ? ctx.resume() : Promise.resolve();
+      const silent=ctx.createBufferSource();
+      silent.buffer=ctx.createBuffer(1,1,ctx.sampleRate);
+      silent.connect(ctx.destination);silent.start();
+      await resuming;
+      if(this.ctx!==ctx || ctx.state!=="running")throw Error("Audio is blocked");
+      const repeat=this.audioBlocked;
+      this.audioBlocked=false;
+      this.opts.onEvent({type:"audio_unlocked"});
+      if(repeat && this.connected)this.sendContext("The browser previously blocked your audio. Briefly repeat only your latest assistant question in the selected language. Do not repeat or execute any tool action, confirmation, or transaction.");
+      return true;
+    } catch {
+      this.audioBlocked=true;
+      this.opts.onEvent({type:"audio_blocked"});
+      return false;
+    }
+  }
   private micStarting = false;
   async enableMic() {
     if (this.background) { this.micWanted = true; return; }
     if (this.micStarting || this.proc) return;
     this.micStarting = true;
     try {
-      if (!this.ws) await this.connect();
-      if (this.ctx?.state === "suspended") await this.ctx.resume();
+      const audioReady=this.enableAudio();
+      if (!this.ws) void this.connect();
+      await audioReady;
       const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
       if (this.background || !this.ws || !this.ctx) { stream.getTracks().forEach(track=>track.stop()); return; }
       this.stream = stream;
@@ -266,8 +294,9 @@ export class LiveAgent {
       if (this.background) this.missedReply = true;
       this.clearReply();
       const sinceSpeech = this.lastSpeechAt !== null ? performance.now() - this.lastSpeechAt : 0;
-      // Under 150 ms is leftover audio from an interrupted reply, not a new answer.
-      if (this.awaitingReply && this.lastSpeechAt !== null && sinceSpeech >= 150) {
+      const playback=this.play(e.data);
+      // Only scheduled audio establishes an audible response.
+      if (playback!=null && this.awaitingReply && this.lastSpeechAt !== null && sinceSpeech >= 150) {
         const ms = Math.round(sinceSpeech);
         this.awaitingReply = false;
         this.latencies.push(ms);
@@ -275,7 +304,6 @@ export class LiveAgent {
         const p = (q: number) => sorted[Math.min(sorted.length - 1, Math.round(q * (sorted.length - 1)))];
         this.opts.onEvent({ type: "latency", last_ms: ms, p50_ms: p(0.5), p95_ms: p(0.95), count: sorted.length, source: "browser", input_kind:this.lastInputKind });
       }
-      const playback=this.play(e.data);
       if(playback!=null && this.lastInputKind==='audio' && this.lastSpeechAt!==null && sinceSpeech>=150 && !this.awaitingReply && this.speechTurnId){
         const milliseconds=Math.round(performance.now()-this.lastSpeechAt+playback);
         const turn_id=this.speechTurnId;this.speechTurnId='';
@@ -299,6 +327,11 @@ export class LiveAgent {
 
   private play(b64: string) {
     if (!this.ctx || this.background) return;
+    if (this.ctx.state !== "running") {
+      this.stopPlayback();
+      if(!this.audioBlocked){this.audioBlocked=true;this.opts.onEvent({type:"audio_blocked"});}
+      return null;
+    }
     const bin = atob(b64);
     const pcm = new Int16Array(bin.length / 2);
     for (let i = 0; i < pcm.length; i++) {

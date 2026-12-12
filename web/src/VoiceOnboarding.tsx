@@ -20,6 +20,7 @@ const copy: Record<SetupLanguage, { title: string; subtitle: string; connecting:
   தமிழ்: { title: "முதலில் அறிமுகம் செய்து கொள்வோம்.", subtitle: "உங்கள் பெயரையும் நிறுவனத்தையும் சொல்லுங்கள். மற்றதை போலோ கவனித்துக் கொள்ளும்.", connecting: "போலோவுடன் இணைகிறது…", listening: "கேட்கிறேன். சொல்லுங்கள்.", speaking: "போலோ பேசுகிறது. நீங்கள் இடையில் பேசலாம்.", ready: "உங்கள் பணியிடம் தயாராகிறது…", pause: "மைக்ரோஃபோனை நிறுத்து", resume: "மைக்ரோஃபோனை இயக்கு", retry: "மீண்டும் முயற்சிக்கவும்", error: "குரல் இணைப்பு துண்டிக்கப்பட்டது. மீண்டும் இணையுங்கள்.", denied: "பேச உலாவியில் மைக்ரோஃபோன் அனுமதி கொடுங்கள், அல்லது கீழே எழுதுங்கள்.", type: "எழுத விரும்புகிறீர்களா?", send: "அனுப்பு", confirm: "தொடரும் முன் போலோ உங்கள் விவரங்களை உறுதி செய்யும்." },
 };
 export default function VoiceOnboarding({ language, onLanguage, onComplete }: { language: SetupLanguage; onLanguage: (language: SetupLanguage) => void; onComplete: (profile: VoiceProfile) => Promise<void> }) {
+  const [audioBlocked,setAudioBlocked]=useState(false);
   const [started, setStarted] = useState(false);
   const [state, setState] = useState({ connected: false, listening: false, speaking: false });
   const [prompt, setPrompt] = useState("");
@@ -57,6 +58,8 @@ export default function VoiceOnboarding({ language, onLanguage, onComplete }: { 
     completed.current = false; turnComplete.current = true;
     const handle = (event: AgentEvent) => {
       if (generation.current !== version) return;
+      if(event.type==="audio_blocked")setAudioBlocked(true);
+      if(event.type==="audio_unlocked")setAudioBlocked(false);
       if (event.type === "agent_ready") {
         setError(previous => previous === "mic" ? previous : null);
         if (!event.resumed) connection.sendContext(`Begin setup now as Bolo. Greet the human in ${chosen} and ask the human user's name. Ask only one question at a time. All speech must be in ${chosen}.`);
@@ -92,6 +95,7 @@ export default function VoiceOnboarding({ language, onLanguage, onComplete }: { 
       <p>{voiceCopy[language].continuing} <strong>{countdown}</strong>…</p><div className="profile-countdown" aria-hidden="true"><span /></div>
     </section> : !started ? <section className="voice-language-card" aria-label="Choose your spoken language"><div className="voice-language-orb" aria-hidden="true"><IconMic /></div><div className="voice-language-grid">{languages.map(item => <button key={item.id} onClick={() => begin(item.id)}><span>{item.label}</span><small>{item.english}</small></button>)}</div><p className="voice-permission-note">One tap to begin. Allow the microphone, then just speak.</p></section> : <section className="voice-conversation-card" aria-label="Spoken setup">
       <button className={`voice-setup-orb ${state.speaking ? "speaking" : state.listening ? "listening" : ""}`} disabled={finishing} aria-label={state.listening ? text.pause : text.resume} aria-pressed={state.listening} onClick={() => { if (state.listening) agent.current?.disableMic(); else agent.current?.enableMic(); }}><IconMic /><span className="voice-orb-ring" /></button>
+      {audioBlocked && <button className="btn-primary" onClick={()=>void agent.current?.enableAudio()}>{text.resume}</button>}
       <div className="voice-setup-status" role="status">{finishing ? text.ready : error ? error === "mic" ? text.denied : text.error : !state.connected ? text.connecting : state.speaking ? text.speaking : state.listening ? text.listening : text.resume}</div>
       <div className="voice-current-prompt" aria-live="polite">{cleanChatText(prompt) || (finishing ? text.ready : "")}</div>
       {heard && <div className="voice-heard">“{heard}”</div>}

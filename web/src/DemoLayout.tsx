@@ -1,3 +1,4 @@
+import MobileDrawer from "./MobileDrawer";
 import PhoneFrame from "./PhoneFrame";
 import { IconBolo } from "./icons";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -115,7 +116,7 @@ export default function DemoLayout() {
   // Only the phone on screen listens and speaks; the others are told to stay muted until you switch to them.
   const tellFrames = (current: View) => {
     PANELS.forEach((p) => {
-      try { frames.current[p.id]?.contentWindow?.postMessage({ type: "bolo-demo-visible", visible: p.id === current }, window.location.origin); }
+      try { frames.current[p.id]?.contentWindow?.postMessage({ type: "bolo-demo-visible", visible: p.id === current && !mobileOptions }, window.location.origin); }
       catch { /* frame not ready */ }
     });
   };
@@ -130,7 +131,7 @@ export default function DemoLayout() {
     };
     window.addEventListener("message", onHello);
     return () => window.removeEventListener("message", onHello);
-  }, [view]);
+  }, [view,mobileOptions]);
 
   const freshDemoBusy=useRef(false);
   const demoLanguageRef=useRef(demoLanguage);
@@ -204,8 +205,9 @@ export default function DemoLayout() {
 
   return (
     <div className="demo-shell">
+      <header className="demo-mobile-header"><button aria-label="Open navigation" aria-expanded={mobileOptions} aria-controls="demo-navigation" onClick={()=>setMobileOptions(true)}><span aria-hidden="true">☰</span></button><a href="/">Bolo</a><span>{PANELS.find(panel=>panel.id===view)?.name}</span></header>
+      <MobileDrawer id="demo-navigation" open={mobileOptions} onClose={()=>setMobileOptions(false)} desktop>
       <nav className={`demo-nav ${mobileOptions ? "mobile-options-open" : ""}`} aria-label="Demo screens">
-        <button className="demo-options-toggle" aria-expanded={mobileOptions} onClick={()=>setMobileOptions(open=>!open)}>{mobileOptions ? "Close options" : "Options"}</button>
         <a className="demo-brand" href="/" aria-label="Bolo home"><span className="logo-mark"><IconBolo /></span><span className="demo-brand-copy"><strong>Bolo</strong><small>{org || "Demo workspace"}</small></span></a>
         {orgs.size > 1 && <div className="demo-warn">Screens are signed in to different organizations.</div>}
         {PANELS.map((p, i) => {
@@ -243,6 +245,7 @@ export default function DemoLayout() {
         <p className="demo-hint">Fictional team. Real document processing. No sign-in required.</p>
         <details className="demo-guide"><summary>How this demo works</summary><p>Ramesh is the Driver, Suresh the Supervisor, and Priya the Manager. Upload a challan and follow the roles to its ERP receipt. Only the selected phone can listen and speak. Refresh continues this demo; Start fresh opens an empty workspace. Alt+1–4 switches screens.</p></details>
       </nav>
+      </MobileDrawer>
       <main className="demo-stage demo-single">
         {PANELS.map((p) => {
           if(!visited.includes(p.id))return null;

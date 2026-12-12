@@ -26,8 +26,9 @@ async def main():
    await context.route('**/api/**',api)
    async def ws(socket):await socket.close()
    await context.route_web_socket('**/ws/**',ws)
-   page=await context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+   page=await context.new_page();errors=[];page.on('pageerror',lambda e:(errors.append(str(e)),print('ERROR',e,flush=True)))
    for name,path in [('home','/'),('demo','/demo#driver'),('worker','/worker'),('manager','/manager')]:
+    print('CHECK',width,name,flush=True)
     active_role='manager' if name=='manager' else 'employee'
     await page.goto(BASE+path);await page.wait_for_timeout(500)
     overflow=await page.evaluate('document.documentElement.scrollWidth>innerWidth')
@@ -43,9 +44,17 @@ async def main():
      await page.locator('.screen-menu').click();assert await page.locator('.screen-sidebar').is_visible()
      await page.keyboard.press('Escape');assert await page.locator('.screen-sidebar').is_hidden()
     if name=='demo' and width<761:
-     await page.get_by_role('button',name='Options',exact=True).click()
+     assert await page.locator('.demo-nav').is_hidden()
+     await page.get_by_role('button',name='Open navigation',exact=True).click()
      assert await page.locator('.demo-language').is_visible()
-     await page.get_by_role('button',name='Close options',exact=True).click()
+     assert await page.locator('.demo-mobile-header').evaluate('(el)=>el.offsetHeight') == 52
+     await page.keyboard.press('Escape')
+     assert await page.locator('.demo-nav').is_hidden()
+    if name=='home' and width<761:
+     await page.get_by_role('button',name='Open navigation',exact=True).click()
+     assert await page.get_by_role('link',name='Try the demo',exact=True).is_visible()
+     await page.keyboard.press('Escape')
+     assert await page.locator('#home-navigation').is_hidden()
     if width==390:await page.screenshot(path=str(root/f'{name}.png'))
    assert not errors,errors
    print('PASS',width,'homepage, demo, worker, navigation and hardware visibility')

@@ -1,3 +1,4 @@
+import MobileDrawer from "./MobileDrawer";
 import JudgeView from "./JudgeView";
 import CompetitionEvidence from "./CompetitionEvidence";
 import { AccountMenu } from "./IdentityGate";
@@ -333,6 +334,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
     sent_via: string;
     erp_line?: string;
   } | null>(null);
+  const [homeMenuOpen,setHomeMenuOpen]=useState(false);
+  const [audioBlocked,setAudioBlocked]=useState(false);
   const [busy, setBusy] = useState(false);
   const [applyingCorrection,setApplyingCorrection]=useState(false);
 
@@ -932,6 +935,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   }
 
   function onAgentEvent(e: AgentEvent) {
+    if(e.type==="audio_blocked")setAudioBlocked(true);
+    if(e.type==="audio_unlocked")setAudioBlocked(false);
     if(e.type==='tool_call' && e.name==='apply_correction')setApplyingCorrection(true);
     if(e.type==='task_update' || e.type==='tool_result' && e.name==='apply_correction' || ['error','closed','reconnecting'].includes(e.type))setApplyingCorrection(false);
     if (e.type === "latency" && e.input_kind==='audio' && typeof e.last_ms === "number") setVoiceLatency({last:e.last_ms,p50:e.p50_ms,count:e.count});
@@ -1530,6 +1535,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
           <div className="logo-mark"><IconBolo /></div>
           <span className="brand-name">Bolo</span>
         </a>
+        <button className="home-menu-toggle" aria-label="Open navigation" aria-expanded={homeMenuOpen} aria-controls="home-navigation" onClick={()=>setHomeMenuOpen(true)}>☰</button>
         <div className="nav-actions">
           {selectedOrg && (
             <a className="btn-outline" href="/worker">Worker Phone</a>
@@ -1542,6 +1548,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
           )}
         </div>
       </header>)}
+      {!embedded && <MobileDrawer id="home-navigation" open={homeMenuOpen} onClose={()=>setHomeMenuOpen(false)}><nav className="home-drawer-links" aria-label="Main navigation"><a href="/">Home</a><a href="/demo#driver">Try the demo</a><a href="/worker">Employee workspace</a><a href="/manager">Manager approvals</a><a href="/organization">Organization</a></nav></MobileDrawer>}
 
       {/* 1. FROSTED GLASS ELEVENLABS-STYLE HOMEPAGE (SCREEN-FITTING & CLEAR) */}
       {view === "home" && (
@@ -1699,7 +1706,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 12px 6px" }}><button className="btn-outline" data-testid="new-delivery" disabled={busy} onClick={()=>void startNewEntry()}>{flowText.newEntry}</button></div>
             <div className="voice-status-line" role="status" data-voice-state={!liveState.connected?'disconnected':liveState.speaking?'speaking':liveState.thinking?'thinking':liveState.listening?'listening':'paused'}><span className="voice-status-dot" aria-hidden="true"/>{voiceLabel}{liveState.connected&&voiceLatency&&<span className="voice-latency" title={`End of your speech to Bolo's first audio, measured on this device. Median ${voiceLatency.p50} ms over ${voiceLatency.count} replies.`}>{(voiceLatency.last/1000).toFixed(2)} s reply · median {(voiceLatency.p50/1000).toFixed(2)} s</span>}{!liveState.connected&&<button className="btn-outline" onClick={()=>{agentRef.current?.stop();agentRef.current=null;ensureAgent();setLiveOn(true);}}>{localizedVoice.retry}</button>}</div>
-            {liveState.connected && !liveState.listening && !liveState.speaking && !micBlocked && (messages.length > 0 || !!challan || !!imageAnalysis || !!activeTaskId) && <section className="voice-entry-prompt"><button className="btn-primary" onClick={()=>void toggleLive()}><IconMic/>{dockCopy(language).voiceStart}</button><p>{dockCopy(language).voiceHint}</p></section>}
+            {audioBlocked && <section className="voice-entry-prompt" role="status"><button className="btn-primary" onClick={()=>void ensureAgent().enableAudio()}>{({English:"Tap to hear Bolo",Hinglish:"Bolo ki awaaz sunne ke liye tap karein","हिंदी":"बोलो की आवाज़ सुनने के लिए टैप करें","తెలుగు":"బోలో మాట వినడానికి నొక్కండి","தமிழ்":"போலோவின் குரலைக் கேட்கத் தட்டவும்"})[language]}</button></section>}
+            {!audioBlocked && liveState.connected && !liveState.listening && !liveState.speaking && !micBlocked && (messages.length > 0 || !!challan || !!imageAnalysis || !!activeTaskId) && <section className="voice-entry-prompt"><button className="btn-primary" onClick={()=>void toggleLive()}><IconMic/>{dockCopy(language).voiceStart}</button><p>{dockCopy(language).voiceHint}</p></section>}
             {micBlocked&&<div className="microphone-help" role="alert"><p>{ux.micHelp}</p><button className="btn-outline" onClick={()=>void ensureAgent().enableMic()}>{ux.enableMic}</button></div>}
             <ol className="worker-progress" aria-label={uiText(language).activity}>{flowText.steps.map((label,index)=>{
               const step=['processing','pending','complete','failed','cancelled'].includes(phase)?3:phase==='confirm'?2:phase==='describe'?1:0;
