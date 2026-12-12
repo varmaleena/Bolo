@@ -18,11 +18,24 @@ def latest_driver_arrival(identity):
     return max(active or rows,key=lambda row:row.get('arrived_ts',0)) if rows else None
 
 
+def session_driver_arrival(identity, session):
+    """An explicitly new delivery must never resume an unrelated earlier trip."""
+    current = getattr(session, 'current', {}) or {}
+    if current.get('new_delivery'):
+        arrival_id = current.get('last_arrival_id')
+        if not arrival_id:
+            return None
+        from agents.firestore_schema import get_store
+        row = get_store().get_doc('arrivals', arrival_id)
+        return row if row and row.get('tenant_id') == identity.get('tenant_id') and row.get('driver_uid') == identity.get('uid') else None
+    return latest_driver_arrival(identity)
+
+
 def driver_state_note(session):
     from agents.firestore_schema import get_store
     from voice.live_agent import _SESSIONS_BY_TASK
     identity=getattr(session.websocket,'scope',{}).get('state',{}).get('identity') or {}
-    row=latest_driver_arrival(identity) if identity.get('uid') else None
+    row=session_driver_arrival(identity,session) if identity.get('uid') else None
     pod=None
     if row:
         _SESSIONS_BY_TASK[row['id']]=session
@@ -100,7 +113,7 @@ def driver_tools(identity: dict[str, Any], broadcast: Callable[[dict[str, Any]],
         if previous.get('driver_source_id') and source_id and previous['driver_source_id']!=source_id: previous={}
         known={key:value for key,value in previous.items() if key in fields}
         known.update({key:value for key,value in args.items() if key in fields and value is not None})
-        sess.current={**known,'driver_source_id':source_id}
+        sess.current={**known,'driver_source_id':source_id,'new_delivery':bool(previous.get('new_delivery'))}
         from voice.live_agent import save_delivery_state
         await asyncio.to_thread(save_delivery_state,sess)
         result = await asyncio.to_thread(arrivals.create_arrival, identity, known, document)
@@ -108,7 +121,7 @@ def driver_tools(identity: dict[str, Any], broadcast: Callable[[dict[str, Any]],
             return result
         _SESSIONS_BY_TASK[result["id"]] = sess  # so the POD can be announced in this session
         # This trip is recorded: forget its answers so the next trip's gate entry asks again instead of reusing them.
-        sess.current = {'driver_source_id': source_id, 'last_arrival_id': result['id']}
+        sess.current = {'driver_source_id': source_id, 'last_arrival_id': result['id'], 'new_delivery': bool(previous.get('new_delivery'))}
         await asyncio.to_thread(save_delivery_state, sess)
         await broadcast({"type": "arrival", "tenant_id": identity["tenant_id"], "arrival": result})
         await sess.send({"type": "arrival", "arrival": result})
@@ -117,7 +130,7 @@ def driver_tools(identity: dict[str, Any], broadcast: Callable[[dict[str, Any]],
                 "packages": result["packages"], "flags": result["flags"], "status": result['status']}
 
     async def get_my_delivery(sess: Any, args: dict[str, Any]) -> dict[str, Any]:
-        row = await asyncio.to_thread(latest)
+        row = await asyncio.to_thread(session_driver_arrival, identity, sess)
         if not row:
             return {"status": "no_vehicle", "detail": "No gate entry yet for this driver."}
         _SESSIONS_BY_TASK[row["id"]] = sess
@@ -127,7 +140,7 @@ def driver_tools(identity: dict[str, Any], broadcast: Callable[[dict[str, Any]],
                 "pod": {k: pod.get(k) for k in ("id", "status", "remarks", "received", "damaged", "short", "seal_status", "gr_number")} if pod else None}
 
     async def acknowledge_pod(sess: Any, args: dict[str, Any]) -> dict[str, Any]:
-        row = await asyncio.to_thread(latest)
+        row = await asyncio.to_thread(session_driver_arrival, identity, sess)
         if not row or not row.get("pod_id"):
             return {"error": "The proof of delivery is not issued yet. Unloading and counting must finish first."}
         pod = await asyncio.to_thread(arrivals.acknowledge_pod, row["pod_id"], identity, str(args.get("decision") or ""), args.get("note"))

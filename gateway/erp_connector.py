@@ -50,7 +50,7 @@ def connection(tenant_id: str) -> dict[str, Any]:
         "label": row.get("label") or "Company ERP",
         # The demo ERP can rename its fields (?ui=v2) to show Gemini computer use recovering a changed screen.
         "internal": internal and base_url == internal_url,
-        "ui_version": row.get("ui_version") or os.getenv("BOLO_CONNECTED_ERP_UI", "v1"),
+        "ui_version": ((get_store().get_doc('tenants',tenant_id) or {}).get('demo_erp_ui') if sandbox else None) or row.get("ui_version") or os.getenv("BOLO_CONNECTED_ERP_UI", "v1"),
     }
 
 
@@ -68,6 +68,13 @@ async def _driver_for(tenant_id: str, host: str, emit: Emit) -> Any:
             def sink(event: dict[str, Any]) -> None:
                 if event.get("type") == "screenshot" and event.get("path"):
                     event = {**event, "url": f"/api/screenshots/{Path(event['path']).name}"}
+                    task_id = event.get("task_id")
+                    task = get_store().get_doc("tasks", task_id) if task_id else None
+                    if task and task.get("tenant_id") == tenant_id:
+                        get_store().update_doc("tasks", task_id, {"erp_browser_frame": {
+                            "url": event["url"], "step_id": event.get("step_id"),
+                            "captured_at": __import__("time").time(),
+                        }})
                 payload = {**event, "tenant_id": tenant_id, "channel": "erp_post"}
                 # Computer use reports from a worker thread; hand its events to the gateway's loop either way.
                 try:
@@ -159,7 +166,9 @@ async def post_to_erp(task_id: str, emit: Emit) -> dict[str, Any] | None:
     _running.add(task_id)
     host = urlparse(conn["base_url"]).hostname or ""
     try:
-        state = _set_status(task_id, status="running", target=conn["label"], attempts=current.get("attempts", 0) + 1)
+        from datetime import datetime, timezone
+        started_at=datetime.now(timezone.utc).isoformat()
+        state = _set_status(task_id, status="running", target=conn["label"], attempts=current.get("attempts", 0) + 1,started_at=started_at,finished_at=None)
         await emit({"type": "erp_post", "task_id": task_id, "tenant_id": task["tenant_id"], **state})
         await emit({"type": "step_update", "task_id": task_id, "tenant_id": task["tenant_id"], "step_id": "erp_post",
                     "app": "erp", "action": "post_to_company_erp", "status": "running"})
@@ -199,6 +208,9 @@ async def post_to_erp(task_id: str, emit: Emit) -> dict[str, Any] | None:
             path=result.path,
             duration_ms=result.duration_ms,
             learned_skill_id=result.learned_skill_id,
+            verifier_verdict=result.verifier_verdict,
+            verification=result.verification,
+            finished_at=datetime.now(timezone.utc).isoformat(),
             error=None if status != "failed" else (result.error or "ERP posting failed"),
         )
         if (store.get_doc('tasks',task_id) or {}).get('status') == 'undone' and external_gr:

@@ -12,6 +12,7 @@ model access. It is labelled "offline-dom-planner" in the audit log and the lear
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import time
@@ -111,12 +112,31 @@ def _script_entry(action: dict[str, Any], params: dict[str, Any]) -> dict[str, A
     return {"op": action["op"], "selector": action.get("selector"), "value": None if param else value, "param": param}
 
 
+def learned_skill_key(tenant_id,step,ui_version):
+    origin=str(step.params.get(f'{step.app}_base_url') or '').rstrip('/')
+    scope=hashlib.sha256(f'{tenant_id}:{origin}'.encode()).hexdigest()[:24]
+    return f'{scope}_{step.app}_{step.action}_{ui_version}'
+
+
+def promote_verified_skill(store,tenant_id,task_id,step,candidate_id):
+    candidate=store.get_doc(Collections.SKILLS,candidate_id) or {}
+    if candidate.get('tenant_id')!=tenant_id or candidate.get('learned_from_task')!=task_id or candidate.get('status')!='pending_verification':
+        raise ValueError('Learned skill candidate is outside this verified execution')
+    key=learned_skill_key(tenant_id,step,candidate['ui_version'])
+    if not candidate_id.startswith(key+':candidate:'):
+        raise ValueError('Learned skill candidate belongs to another ERP connection')
+    store.set_doc(Collections.SKILLS,key,{**candidate,'id':key,'status':'verified'})
+    write_audit_event(tenant_id=tenant_id,task_id=task_id,actor='agent',event='skill.learned',after={'skill_id':key,'candidate_id':candidate_id,'verification':'passed'},store=store)
+    return key
+
+
 async def replay_learned_skill(
     *, page: Page, step: Step, task_id: str, tenant_id: str, allowed_domains: list[str], store: InMemoryFirestoreStore
 ) -> dict[str, Any] | None:
     """Replay a skill Bolo learned from an earlier computer-use run (no model calls). None if there is none."""
     ui_version = "v2" if step.params.get("ui_version") == "v2" else "v1"
-    skill = store.get_doc(Collections.SKILLS, f"{step.app}_{step.action}_{ui_version}")
+    skill = store.get_doc(Collections.SKILLS, learned_skill_key(tenant_id,step,ui_version))
+    if not skill or skill.get('tenant_id')!=tenant_id or skill.get('status')!='verified': return None
     script = (skill or {}).get("selector_script")
     if not isinstance(script, list) or not script:
         return None
@@ -175,12 +195,14 @@ def _save_learned_skill(
     script: list[dict[str, Any]],
     engine: str,
 ) -> str:
-    skill_id = f"{step.app}_{step.action}_{ui_version}"
+    skill_id = learned_skill_key(tenant_id,step,ui_version)+':candidate:'+hashlib.sha256(task_id.encode()).hexdigest()[:16]
     store.set_doc(
         Collections.SKILLS,
         skill_id,
         {
             "id": skill_id,
+            "tenant_id": tenant_id,
+            "status": "pending_verification",
             "app": step.app,
             "action": step.action,
             "ui_version": ui_version,
@@ -193,7 +215,7 @@ def _save_learned_skill(
         tenant_id=tenant_id,
         task_id=task_id,
         actor="agent",
-        event="skill.learned",
+        event="skill.candidate_recorded",
         after={"skill_id": skill_id, "ui_version": ui_version, "engine": engine, "actions": len(script)},
         store=store,
     )
@@ -504,7 +526,7 @@ async def _run_gemini_loop(
     )
     if event_sink is not None:
         event_sink({"type": "toast", "task_id": task_id,
-                    "message": f"UI changed. Gemini computer use finished the step in {len(actions)} actions; skill saved ({ui_version})."})
+                    "message": f"UI changed. Gemini computer use finished the step in {len(actions)} actions; verification pending ({ui_version})."})
     return ComputerUseTrace(actions=actions, output=output, ui_version=ui_version, learned_skill_id=skill_id, engine=model_id)
 
 
@@ -593,7 +615,7 @@ async def _run_offline_planner(
         engine="offline-dom-planner",
     )
     if event_sink is not None:
-        event_sink({"type": "toast", "task_id": task_id, "message": f"UI changed. Bolo adapted. New skill saved ({ui_version})."})
+        event_sink({"type": "toast", "task_id": task_id, "message": f"UI changed. Bolo adapted. Verification pending ({ui_version})."})
     return ComputerUseTrace(actions=actions, output=output, ui_version=ui_version, learned_skill_id=skill_id,
                            engine="offline-dom-planner")
 

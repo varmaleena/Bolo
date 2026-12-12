@@ -14,7 +14,7 @@ import pytest
 from agents.contracts import Plan, Step
 from agents.firestore_schema import Collections, InMemoryFirestoreStore
 from agents.verifier import Verifier
-from executor.computer_use_loop import build_computer_use_tool
+from executor.computer_use_loop import build_computer_use_tool, learned_skill_key
 from executor.playwright_driver import PlaywrightDriver
 from executor.workspace_mock import WorkspaceMockServer
 
@@ -152,7 +152,7 @@ def test_ui_v2_triggers_computer_use_fallback_verifier_and_skill_learning(server
 
             # Step 1 must have fallen back to computer_use and learned the v2 skill
             assert results[0].path == "computer_use"
-            assert results[0].learned_skill_id == "erp_create_goods_receipt_v2"
+            assert results[0].learned_skill_id == learned_skill_key("demo-warehouse",plan.steps[0],"v2")
             assert results[0].output["gr_number"].startswith("GR-")
 
             # Subsequent steps still used fast-path skills
@@ -189,7 +189,7 @@ def test_ui_v2_triggers_computer_use_fallback_verifier_and_skill_learning(server
     asyncio.run(_run())
 
     # Learned skill persisted in Firestore store
-    learned_skill = store.get_doc(Collections.SKILLS, "erp_create_goods_receipt_v2")
+    learned_skill = store.get_doc(Collections.SKILLS, learned_skill_key("demo-warehouse",plan.steps[0],"v2"))
     assert learned_skill is not None
     assert learned_skill["ui_version"] == "v2"
     # Learned skill is a replayable action list; offline runs are labelled as such, never as Gemini.

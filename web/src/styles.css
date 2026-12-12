@@ -897,3 +897,16 @@ html.in-phone-frame ::-webkit-scrollbar { display: none; }
 .receiving-count-input { width: 64px; height: 32px; border: 1px solid #e4e4e7; border-radius: 9px; background: #fff; text-align: center; font: inherit; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
 .receiving-count-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .receiving-count-input:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; }
+
+.proof-evidence { margin-top:24px; border-top:1px solid var(--border); padding-top:16px; }.proof-evidence h3 { font-size:17px; }.proof-table { overflow-x:auto; }.proof-table table { width:100%; border-collapse:collapse; font-size:12px; }.proof-table th,.proof-table td { text-align:left; vertical-align:top; border-bottom:1px solid var(--border); padding:12px 10px; }.proof-table small { display:block; margin-top:5px; color:var(--muted); }.proof-trial-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:16px 0; }.proof-trial-form label { display:grid; gap:6px; font-size:13px; }.proof-trial-form input,.proof-trial-form select,.proof-trial-form textarea { width:100%; min-width:0; padding:10px; border:1px solid var(--border); border-radius:8px; font:inherit; background:var(--surface); color:var(--ink); }.proof-evidence summary { cursor:pointer; padding:10px 0; }@media(max-width:640px){.proof-trial-form { grid-template-columns:1fr; }}
+
+.proof-table table { min-width:680px; table-layout:auto; }.proof-table th,.proof-table td { word-break:normal; overflow-wrap:normal; }.proof-layout-control label { display:grid; gap:8px; max-width:380px; font-size:13px; }.proof-layout-control select { width:100%; padding:10px 12px; min-height:42px; border:1px solid var(--border); border-radius:9px; color:var(--ink); background:var(--surface); font:inherit; }
+
+/* Automation details is an expanding document section, not a viewport-sized app. */
+.delivery-automation .judge-root { height: auto; min-height: 0; }
+.delivery-automation .judge-body { grid-template-columns: minmax(0, 1fr); flex: none; }
+.delivery-automation .judge-workspace { min-width: 0; }
+.delivery-automation .ws-screen { flex: none; min-height: 240px; }
+.delivery-automation .ws-shot-wrap { max-height: none; }
+.delivery-automation .ws-tabs { overflow-x: auto; }
+.delivery-automation .ws-tab { flex-shrink: 0; }

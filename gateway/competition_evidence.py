@@ -94,6 +94,7 @@ def evidence():
     measurements = scoped_rows(store.query_docs('voice_measurements', {'tenant_id': tenant}))
     samples = [sample for row in measurements for sample in row.get('samples_ms', [])]
     posted = sum(row.get('erp_post', {}).get('status') == 'posted' for row in completed)
+    from gateway.demo_measurements import measurement_summary
     return {
         'scope': 'current_demo' if identity.get('demo_sandbox') else 'authorized_team',
         'completed_transactions': len(completed), 'verified_erp_posts': posted,
@@ -104,6 +105,7 @@ def evidence():
         'model_usage': usage_summary(store, tenant, len(completed)),
         'roi': {'status':'unmeasured', 'reason':'Requires observed manual and assisted labor times and actual attributed costs; workflow wall time is not labor saved.'},
         'field_resilience': 'Requires human-recorded speech and representative warehouse noise acceptance.',
+        'proof': measurement_summary(tasks,tenant),
     }
 
 

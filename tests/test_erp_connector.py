@@ -138,8 +138,11 @@ def test_learned_skill_key_presses_reach_the_field_that_was_clicked(real_store, 
     from agents.firestore_schema import Collections
 
     monkeypatch.setenv("BOLO_CONNECTED_ERP_UI", "v2")
-    real_store.set_doc(Collections.SKILLS, "erp_create_goods_receipt_v2", {
-        "id": "erp_create_goods_receipt_v2", "app": "erp", "action": "create_goods_receipt", "ui_version": "v2",
+    from executor.computer_use_loop import learned_skill_key
+    from agents.contracts import Step
+    key=learned_skill_key('owner',Step(id='fixture',app='erp',action='create_goods_receipt',params={'erp_base_url':ERP_URL},expected_state='Fixture receipt'), 'v2')
+    real_store.set_doc(Collections.SKILLS, key, {
+        "id": key, "tenant_id":"owner", "status":"verified", "app": "erp", "action": "create_goods_receipt", "ui_version": "v2",
         "engine": "gemini:test", "selector_script": [
             {"op": "click", "selector": "#qty_received", "value": None, "param": None},
             {"op": "type", "selector": None, "value": None, "param": "cartons_received"},

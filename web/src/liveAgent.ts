@@ -37,6 +37,8 @@ export class LiveAgent {
   private thinking=false;
   private replyTimer:ReturnType<typeof setTimeout>|null=null;
   private latencies: number[] = [];
+  private lastInputKind: 'audio'|'text'|'context' = 'context';
+  private speechTurnId = '';
   private speaking = false;
   private connected = false;
   // Off screen on the demo console: no listening and no voice, so two phones never answer the same speech.
@@ -177,6 +179,7 @@ export class LiveAgent {
     if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => undefined);
     this.stopPlayback();
     this.lastSpeechAt = performance.now();
+    this.lastInputKind = 'text';
     this.awaitingReply = true;
     this.setThinking(true);
     this.ws.send(JSON.stringify({ type: "text", text }));
@@ -185,6 +188,7 @@ export class LiveAgent {
   /** Send a system note (e.g. greet the worker); Bolo responds by voice. */
   sendContext(text: string) {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
+    this.lastInputKind='context';
     this.ws.send(JSON.stringify({ type: "context", text }));
   }
 
@@ -210,6 +214,8 @@ export class LiveAgent {
       const rms = Math.sqrt(sum / input.length);
       const loud = rms > SPEECH_RMS;
       if (loud) {
+        if(this.lastSpeechAt===null || performance.now()-this.lastSpeechAt>600 || this.lastInputKind!=='audio')this.speechTurnId=crypto.randomUUID();
+        this.lastInputKind='audio';
         this.loudFrames++;
         this.setThinking(false);
         if(this.replyTimer)clearTimeout(this.replyTimer);
@@ -267,9 +273,14 @@ export class LiveAgent {
         this.latencies.push(ms);
         const sorted = [...this.latencies].sort((a, b) => a - b);
         const p = (q: number) => sorted[Math.min(sorted.length - 1, Math.round(q * (sorted.length - 1)))];
-        this.opts.onEvent({ type: "latency", last_ms: ms, p50_ms: p(0.5), p95_ms: p(0.95), count: sorted.length, source: "browser" });
+        this.opts.onEvent({ type: "latency", last_ms: ms, p50_ms: p(0.5), p95_ms: p(0.95), count: sorted.length, source: "browser", input_kind:this.lastInputKind });
       }
-      this.play(e.data);
+      const playback=this.play(e.data);
+      if(playback!=null && this.lastInputKind==='audio' && this.lastSpeechAt!==null && sinceSpeech>=150 && !this.awaitingReply && this.speechTurnId){
+        const milliseconds=Math.round(performance.now()-this.lastSpeechAt+playback);
+        const turn_id=this.speechTurnId;this.speechTurnId='';
+        void fetch('/api/competition-evidence/device-voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({turn_id,session_id:this.opts.sessionId,milliseconds,language:this.opts.language})}).catch(()=>undefined);
+      }
       return;
     }
     if (e.type === "agent_ready") {
@@ -283,7 +294,7 @@ export class LiveAgent {
     if (e.type === "tool_call") this.setThinking(true);
     if (["turn_complete","interrupted","error","reconnecting"].includes(e.type)) this.clearReply();
     if (e.type === "interrupted") this.stopPlayback();
-    this.opts.onEvent(e);
+    this.opts.onEvent(e.type==='tool_call'?{...e,client_speech_end_ms:this.lastInputKind==='audio'?this.lastSpeechAt:null}:e);
   }
 
   private play(b64: string) {
@@ -305,6 +316,7 @@ export class LiveAgent {
     src.connect(this.ctx.destination);
     const startAt = Math.max(this.ctx.currentTime + 0.02, this.playHead);
     src.start(startAt);
+    const playbackDelayMs=Math.max(0,(startAt-this.ctx.currentTime)*1000);
     this.playHead = startAt + buf.duration;
     this.sources.push(src);
     this.speaking = true;
@@ -316,6 +328,7 @@ export class LiveAgent {
         this.emitState();
       }
     };
+    return playbackDelayMs;
   }
 
   private stopPlayback() {

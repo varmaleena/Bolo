@@ -9,3 +9,11 @@ web/dist/
 apps/erp-demo/data/
 eval/audio/
 *.pyc
+.env
+.env.*
+*.env
+*.log
+*.sqlite3
+*.pem
+*.key
+deliverables/

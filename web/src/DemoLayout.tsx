@@ -131,6 +131,37 @@ export default function DemoLayout() {
     return () => window.removeEventListener("message", onHello);
   }, [view]);
 
+  const freshDemoBusy=useRef(false);
+  const demoLanguageRef=useRef(demoLanguage);
+  demoLanguageRef.current=demoLanguage;
+  async function startFreshDemo() {
+    if(freshDemoBusy.current)return;
+    freshDemoBusy.current=true;
+    setOpenError("");
+    // Stop every phone before changing the workspace's shared cookies.
+    PANELS.forEach(panel=>frames.current[panel.id]?.contentWindow?.postMessage({type:"bolo-demo-visible",visible:false},location.origin));
+    try {
+      const response=await fetch(`/api/demo-sandbox?fresh=1&language=${encodeURIComponent(demoLanguageRef.current)}`,{method:"POST",signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw Error("Could not start a fresh demo. Please try again.");
+      history.replaceState(null,"","/demo#driver");
+      location.reload();
+    } catch(error) {
+      freshDemoBusy.current=false;
+      setOpenError((error as Error).message);
+      PANELS.forEach(panel=>frames.current[panel.id]?.contentWindow?.postMessage({type:"bolo-demo-reset-error"},location.origin));
+      tellFrames(view);
+    }
+  }
+  useEffect(()=>{
+    const reset=(event:MessageEvent)=>{
+      if(event.origin!==location.origin || event.data?.type!=="bolo-demo-new-delivery")return;
+      if(!PANELS.some(panel=>frames.current[panel.id]?.contentWindow===event.source))return;
+      void startFreshDemo();
+    };
+    window.addEventListener("message",reset);
+    return()=>window.removeEventListener("message",reset);
+  },[view]);
+
   const choose = (v: View) => {
     if (v === "erp") {
       // The ERP is a separate system: reload so it shows the receipts Bolo entered since it was last opened.
@@ -204,14 +235,7 @@ export default function DemoLayout() {
         <a className="demo-sample" href="/demo/sample-challan.png" download="sample-challan-sharma-traders.png" title="Fictional invoice + lorry receipt to upload on the Driver phone">
           <img src="/demo/sample-challan.png" alt="" aria-hidden="true"/><span><strong>Sample challan</strong><small>Download to upload as Driver</small></span>
         </a>
-        <button className="demo-fresh" onClick={async()=>{
-          try {
-            const response=await fetch("/api/demo-sandbox?fresh=1",{method:"POST"});
-            if(!response.ok)throw Error('Could not start a fresh demo. Please try again later.');
-            history.replaceState(null,"","/demo#driver");
-            location.reload();
-          } catch {setOpenError("Could not start a fresh demo. Please try again later.");}
-        }}>Start a fresh demo</button>
+        <button className="demo-fresh" onClick={()=>void startFreshDemo()}>Start a fresh demo</button>
         {openError && <p role="alert">{openError}</p>}
         <p className="demo-hint">Fictional team. Real document processing. No sign-in required.</p>
         <details className="demo-guide"><summary>How this demo works</summary><p>Ramesh is the Driver, Suresh the Supervisor, and Priya the Manager. Upload a challan and follow the roles to its ERP receipt. Only the selected phone can listen and speak. Refresh continues this demo; Start fresh opens an empty workspace. Alt+1–4 switches screens.</p></details>

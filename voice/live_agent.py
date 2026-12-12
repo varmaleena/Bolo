@@ -40,7 +40,7 @@ Counting: Good or undamaged units exclude damaged units: 27 good plus 3 damaged 
 For multiple product lines, gather actual received and damaged quantities for each source line, one at a time. Preserve its line_index and unit; never distribute aggregate damage across products by guessing. Use the source price only in its original currency. When a worker requests a new delivery, call start_new_entry so old details are cleared.
 4. If submit_task returns needs_clarification, translate its question into the configured worker language and ask only that one question. Call submit_task again with the answer. Never expose field names, error codes, JSON, tool names, or internal instructions.
 5. After submit_task or apply_correction, read back the result in the worker's current language using exactly the supplier, cartons, damaged count and rupee claim the tool returned (read_back_sentence is the Hinglish version; use it as-is for Hinglish). If the tool returns mismatch_to_mention (for example the challan says 25 but the worker said 28), say that difference in one short sentence before asking. End with a short "confirm?" and wait.
-6. A correction ("ruko", "nahi", "actually", "galat", "illa", "maatru", "wait") must call apply_correction with only the changed field. Never restart the task. Then read back the new values.
+6. A correction ("ruko", "nahi", "रुको", "नहीं", "actually", "galat", "illa", "maatru", "wait") must call apply_correction with only the changed field. "रुको, दो नहीं, तीन damaged है" means cartons_damaged=3, not cartons_received=3. Call apply_correction(field="cartons_damaged", new_value="3", heard_as=the worker's words), preserve total received and the supplier, then read back the recalculated claim and wait for fresh confirmation. Number words such as दो/two/do and तीन/three/teen are quantities. Never restart the task.
 7. Only call confirm with decision "yes" after an explicit yes ("haan", "theek hai", "confirm", "avunu", "sari", "yes"). Silence or "hmm" is not consent. "Nahi", "cancel" or "rehne do" means confirm with decision "no".
 8. Read numbers clearly and money with the rupee amount.
 9. Messages that start with [BOLO EVENT] are private status notes from the system, not the worker. Tell the worker the outcome in one or two short sentences in their language. Never say the words "BOLO EVENT", the brackets, or that you received a note.
@@ -466,12 +466,22 @@ async def run_live_agent(
         # private markers and partially generated phrases never become bubbles.
         captions = {"input": "", "output": ""}
 
-        async def flush_captions() -> None:
+        async def flush_captions(reconcile_correction=False) -> None:
             for direction in ("input", "output"):
                 clean = public_transcript(captions[direction])
                 captions[direction] = ""
                 if clean:
                     await emit({"type": f"{direction}_transcript", "text": clean, "finished": True})
+                    if direction=='input' and reconcile_correction:
+                        from voice.corrections import reconcile_spoken_count
+                        async def apply(args):
+                            response=await handle_tool_call(types.FunctionCall(name='apply_correction',id='transcript-correction',args=args))
+                            return response.response or {}
+                        result=await reconcile_spoken_count(sess,clean,apply)
+                        if result and result.get('read_back_sentence'):
+                            captions['output']=''
+                            await emit({'type':'interrupted'})
+                            await sess.inject_event('The explicit spoken count correction has been applied. In the selected language read back these updated values, then wait for a NEW explicit confirmation. Do not confirm or submit another task. '+result['read_back_sentence'])
 
         while True:
             async for response in live.receive():
@@ -496,7 +506,7 @@ async def run_live_agent(
                     await flush_captions()
                     await emit({"type": "interrupted"})
                 if sc.input_transcription and sc.input_transcription.text:
-                    captions["input"] += sc.input_transcription.text
+                    captions["input"] = merge_caption(captions["input"],sc.input_transcription.text)
                 if sc.output_transcription and sc.output_transcription.text:
                     captions["output"] = merge_caption(captions["output"], sc.output_transcription.text)
                 if sc.model_turn:
@@ -520,7 +530,7 @@ async def run_live_agent(
                             await sess.send({"type": "audio_pcm24", "data": base64.b64encode(part.inline_data.data).decode("ascii")})
                 if sc.turn_complete:
                     failures = 0
-                    await flush_captions()
+                    await flush_captions(reconcile_correction=True)
                     await emit({"type": "turn_complete"})
 
     reader = asyncio.create_task(read_browser())

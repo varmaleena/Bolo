@@ -1,5 +1,4 @@
 import DeliveryHub from "./DeliveryHub";
-import CompetitionEvidence from "./CompetitionEvidence";
 import { withSlot } from "./sessionSlot";
 import { AccountMenu } from "./IdentityGate";
 import { statusLabel } from "./uiState";
@@ -90,6 +89,13 @@ export default function JudgeView({ compact = false, onStartTask, technicalOnly 
         setRefreshError("");
         if (!task) { setTaskId(null); setSteps([]); setTaskStatus(null); setApproval(null); setPolicy(null); setShot(null); setShots({}); return; }
         if (task.task_id !== taskId) { setShot(null); setShots({}); setCursor(null); setSelectedApp(null); setApproval(null); }
+        taskIdRef.current = task.task_id;
+        const frame = task.erp_browser_frame;
+        if (frame?.url) {
+          const image = {url: `${frame.url}?t=${frame.captured_at}`, app: "company_erp", step_id: frame.step_id};
+          setShot(image);
+          setShots(previous => ({...previous, company_erp: image}));
+        }
         setPlanVersion(task.plan?.version || 1);
         setPolicy(task.policy || null);
         const rows = (task.plan?.steps || []).map((step:any) => ({...step, status: task.results?.find((result:any)=>result.step_id===step.id)?.status || (task.status === "done" ? "done" : "pending")}));
@@ -104,7 +110,7 @@ export default function JudgeView({ compact = false, onStartTask, technicalOnly 
       } catch (error) { if (!closed) setRefreshError((error as Error).message || "Activity could not be refreshed."); } finally { loading = false; }
     };
     sync();
-    const timer = window.setInterval(sync, 8000);
+    const timer = window.setInterval(sync, 2000);
     return () => { closed = true; window.clearInterval(timer); };
   }, [taskId, managerView]);
 
@@ -298,7 +304,6 @@ export default function JudgeView({ compact = false, onStartTask, technicalOnly 
       {approval?.status === "approved" && <div className="judge-banner ok">Approved by {approval.approver || "manager"} · resuming</div>}
       {taskStatus === "failed" && <div className="judge-banner">Delivery needs attention. Review the failed step before retrying.</div>}
 
-      {new URLSearchParams(location.search).get("demo") === "1" && <CompetitionEvidence/>}
       <div className="judge-body">
         <div className="judge-workspace">
           <div className="ws-tabs" aria-label="Application snapshots">

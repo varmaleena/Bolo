@@ -6,7 +6,7 @@ This is the current acceptance path. Older demo scripts and reports are historic
 
 Open the homepage → public demo. Ramesh is the fictional Driver, Suresh the Supervisor, and Priya their Manager. Profiles are predefined; receipts, counts, approvals and ERP outcomes are created from uploads and explicit actions. Refresh preserves the current sandbox. Start fresh creates a different empty sandbox. Customer authentication is unaffected.
 
-Tap Start voice once to unlock microphone/audio. Upload an invoice/challan with an LR. Show driver gate entry, supervisor counts/condition, one spoken correction, explicit read-back confirmation, approval-required exception, a verified Company ERP receipt and driver POD acknowledgment. Use two languages or a code-switched turn. Show Measured demo results under Manager → Deliveries → Automation details. Do not claim external email/WhatsApp delivery unless its provider confirms it.
+Tap Start voice once to unlock microphone/audio. Upload an invoice/challan with an LR. Show driver gate entry, supervisor counts/condition, one spoken correction, explicit read-back confirmation, approval-required exception, a verified Company ERP receipt and driver POD acknowledgment. Use two languages or a code-switched turn. Show Measured demo results under Manager → Scorecard & Analytics. Do not claim external email/WhatsApp delivery unless its provider confirms it.
 
 ## Acoustic acceptance
 
@@ -62,3 +62,7 @@ Gemini Enterprise discovery returned HTTP 403. Obtain app access and implement t
 - Native synthetic 15 dB regression initially failed an English document question that unexpectedly requested a business tool. The prompt was corrected, the failure report preserved, and the subsequent five-language run passed all five cases. This is not proof of all accents or production acoustics.
 - Actual local browser check passed no-OTP roles, same-origin empty ERP, framed phone/dark sidebar, and native Telugu greeting with Ramesh's demo identity.
 - Cloud preflight and Gemini app discovery were read-only. The older cloud service was not replaced.
+
+## Current instrumentation
+
+See [the evidence runbook](competition-proof-runbook.md) for device playback timing, voice-confirmation-to-ERP traces, approval wait, the isolated alternate layout, local WAV capture and paired observation recording. These additions make evidence collectable; they do not replace a real noisy-floor trial.

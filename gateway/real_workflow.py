@@ -58,6 +58,7 @@ def prepared(task):
         rb['operational_details']=ent['operational_details']
         spoken={k:v for k,v in ent['operational_details'].items() if not (ent.get('arrival') and k=='seal_status')}  # the dock remarks already say the seal
         if spoken: rb['sentence']=readback(spoken,ent.get('language','English'))+'. '+rb['sentence']
+    rb['po_ref']=ent.get('po_ref')
     if ent.get('arrival'):
         from gateway.arrivals import routing_sentence
         rb['arrival']=ent['arrival']
@@ -356,6 +357,9 @@ def correct_task(task,field,value):
         if isinstance(value,bool) or not isinstance(value,(int,str)) or not re.fullmatch(r'\d+',str(value)): raise HTTPException(422,'Quantity must be a whole number.')
         value=int(value)
     data={**current['entities'],'_task_id':tid,'_build_only':True,'_owner_uid':current.get('created_by'),'_job_role':current.get('job_role'),'damage_photo_url':current.get('damage_photo_uri'),'unit_price':current.get('unit_price'),'currency':current.get('currency'),field:value}
+    if field in {'cartons_received','cartons_damaged'} and len(data.get('items') or [])==1:
+        data['items']=copy.deepcopy(data['items'])
+        data['items'][0]['received' if field=='cartons_received' else 'damaged']=value
     if field=='unit_price' and data.get('items'):
         if len(data['items'])>1: raise HTTPException(422,'Correct the individual item prices instead of one aggregate price.')
         data['items']=copy.deepcopy(data['items']);data['items'][0]['unit_price']=value

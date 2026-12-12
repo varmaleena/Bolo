@@ -14,6 +14,9 @@ router = APIRouter()
 def open_sandbox(request: Request, response: Response):
     if os.getenv('BOLO_PUBLIC_DEMO', '0') != '1':
         raise HTTPException(404, 'The public demo is not enabled on this deployment')
+    language=request.query_params.get('language','English')
+    if language not in {'English','Hinglish','हिंदी','తెలుగు','தமிழ்'}:
+        raise HTTPException(400,'Unsupported conversation language')
     store = get_store()
     marker = request.cookies.get('bolo_demo_workspace', '')
     existing = store.get_doc('demo_workspaces', digest(marker)) if marker else None
@@ -46,7 +49,7 @@ def open_sandbox(request: Request, response: Response):
         token = secrets.token_urlsafe(40)
         cookies[slot] = token
         writes += [put('identity_users', uid, {'uid':uid, 'name':name, 'demo_sandbox':True}),
-                   put('memberships',f'{tenant}:{uid}',{'id':f'{tenant}:{uid}','tenant_id':tenant,'uid':uid,'name':name,'access_role':access,'job_role':job,'language':'English','status':'active','manager_uid':manager}),
+                   put('memberships',f'{tenant}:{uid}',{'id':f'{tenant}:{uid}','tenant_id':tenant,'uid':uid,'name':name,'access_role':access,'job_role':job,'language':language,'status':'active','manager_uid':manager}),
                    put('identity_sessions',digest(token),{'uid':uid,'tenant_id':tenant,'expires_at':expiry,'auth_time':now,'created_at':now,'context_version':0,'demo_sandbox':True,'remember_device':False})]
     if not store.atomic_commit(writes, [check('tenants', tenant, None)]):
         raise HTTPException(409, 'Could not open the demo. Please retry.')
@@ -54,4 +57,4 @@ def open_sandbox(request: Request, response: Response):
     for slot, token in cookies.items():
         response.set_cookie(f'bolo_demo_session_{slot}',token,max_age=7200,httponly=True,secure=secure,samesite='strict',path='/')
     response.set_cookie('bolo_demo_workspace',marker,max_age=7200,httponly=True,secure=secure,samesite='strict',path='/')
-    return {'tenant_id':tenant,'expires_at':expiry,'language':'English'}
+    return {'tenant_id':tenant,'expires_at':expiry,'language':language}

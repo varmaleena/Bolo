@@ -13,7 +13,7 @@ from agents.contracts import Plan, Step
 from agents.firestore_schema import InMemoryFirestoreStore, get_store, task_steps_collection
 from agents.verifier import Verifier
 from executor.audit import write_audit_event
-from executor.computer_use_loop import replay_learned_skill, run_computer_use_step
+from executor.computer_use_loop import replay_learned_skill, run_computer_use_step, promote_verified_skill
 from executor.models import EventSink, StepResult
 from executor.skills import __all__ as _loaded_skills  # noqa: F401
 from executor.skills.base import capture_step_screenshot, get_skill
@@ -92,7 +92,28 @@ class PlaywrightDriver:
             raise RuntimeError(f"Driver not started or unknown app context: {app_name}")
         return self._pages[app_name]
 
-    async def execute_step(
+    async def execute_step(self, task_id: str, step: Step, *, shared_outputs: dict[str, Any] | None = None) -> StepResult:
+        """Publish browser frames throughout execution, including recorded skills."""
+        async def frames() -> None:
+            while True:
+                try:
+                    page = self.get_page(step.app)
+                    # Never show a previous delivery or the credential-entry screen.
+                    if page.url != "about:blank" and "login" not in page.url.lower():
+                        path = await capture_step_screenshot(page, self.screenshot_dir, task_id, f"{step.id}_live")
+                        self._emit("screenshot", {"task_id": task_id, "step_id": step.id, "path": path})
+                except Exception:
+                    pass  # A navigation must not fail the business transaction.
+                await asyncio.sleep(0.75)
+
+        stream = asyncio.create_task(frames())
+        try:
+            return await self._execute_step(task_id, step, shared_outputs=shared_outputs)
+        finally:
+            stream.cancel()
+            await asyncio.gather(stream, return_exceptions=True)
+
+    async def _execute_step(
         self,
         task_id: str,
         step: Step,
@@ -242,10 +263,13 @@ class PlaywrightDriver:
                 duration_ms=duration_ms,
                 screenshot_path=screenshot_path,
                 verifier_verdict=v_res.verdict,
+                verification=v_res.model_dump(),
                 output=output,
                 error=v_res.reason,
             )
 
+        if learned_skill_id:
+            learned_skill_id=promote_verified_skill(self.store,self.tenant_id,task_id,enriched_step,learned_skill_id)
         step_doc = {
             "step_id": step.id,
             "app": step.app,
@@ -291,6 +315,7 @@ class PlaywrightDriver:
             duration_ms=duration_ms,
             screenshot_path=screenshot_path,
             verifier_verdict=v_res.verdict,
+            verification=v_res.model_dump(),
             learned_skill_id=learned_skill_id,
             output=output,
         )

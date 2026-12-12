@@ -18,6 +18,7 @@ class StepResult(BaseModel):
     duration_ms: int = 0
     screenshot_path: str | None = None
     verifier_verdict: Literal["pass", "retry", "undo"] | None = None
+    verification: dict[str, Any] = Field(default_factory=dict)
     learned_skill_id: str | None = None
     output: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None

@@ -6,7 +6,7 @@ import {withSlot} from "./sessionSlot";
 // Driver and supervisor phones at the dock: gate entry, vehicles waiting, and the proof of delivery the driver signs.
 
 type Pod = { id: string; status: string; remarks: string; received: number; damaged: number; short: number; seal_status: string; gr_number: string; debit_note_qty?: number; transporter_claim?: boolean; acknowledged_at?: string };
-type Arrival = { id: string; status: string; vehicle_no: string; supplier: string; lr_no: string; packages: number; seal_no?: string; flags: string[]; arrived_at: string; detention_minutes?: number; refused_reason?: string; pod?: Pod | null };
+type Arrival = { id: string; status: string; vehicle_no: string; supplier: string; lr_no: string; packages: number; seal_no?: string; flags: string[]; arrived_at: string; arrived_ts?: number; detention_minutes?: number; refused_reason?: string; pod?: Pod | null };
 
 function usePoll<T>(url: string, connectionError: string, ms = 5000): [T | null, () => Promise<void>, string] {
   const [data, setData] = useState<T | null>(null);
@@ -33,7 +33,7 @@ function usePoll<T>(url: string, connectionError: string, ms = 5000): [T | null,
   return [data, load, error];
 }
 
-export function DriverPanel({ documentId, source, language = "English" }: { documentId?: string; source?: Record<string,unknown>; language?: VoiceLanguage }) {
+export function DriverPanel({ documentId, source, entryStartedAt = 0, language = "English" }: { entryStartedAt?: number; documentId?: string; source?: Record<string,unknown>; language?: VoiceLanguage }) {
   const t = dockCopy(language);
   const [disputing,setDisputing] = useState(false);
   const [disputeNote,setDisputeNote] = useState("");
@@ -45,7 +45,8 @@ export function DriverPanel({ documentId, source, language = "English" }: { docu
   },[documentId]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const current = (rows || []).find((r) => r.status === "at_dock" || r.status === "unloaded") || (rows || [])[0];
+  const entryRows=(rows || []).filter(row=>!entryStartedAt || (row.arrived_ts || Date.parse(row.arrived_at)/1000)>=entryStartedAt);
+  const current = entryRows.find((r) => ["at_dock","unloaded","disputed"].includes(r.status)) || entryRows[0];
 
   const report = async () => {
     setBusy(true); setError("");

@@ -56,3 +56,20 @@ def test_demo_employee_can_receive_only_read_only_events(secure,monkeypatch):
         socket.send_json({'type':'ping'})
         assert socket.receive_json()=={'type':'pong'}
         assert get_store().query_docs('live_slots')==[]
+
+def test_fresh_demo_switches_every_role_to_empty_workspace(secure,monkeypatch):
+    monkeypatch.setenv('BOLO_PUBLIC_DEMO','1')
+    old=secure.post('/api/demo-sandbox').json()['tenant_id']
+    store=get_store()
+    store.set_doc('arrivals','previous-trip',{'tenant_id':old,'driver_uid':old+'-driver','status':'at_dock','arrived_ts':1})
+    fresh=secure.post('/api/demo-sandbox?fresh=1&language=Hinglish')
+    assert fresh.status_code==200
+    new=fresh.json()['tenant_id']
+    assert old!=new
+    for slot in ('1','2','3'):
+        me=secure.get('/api/identity/me',headers={**DEMO,'X-Bolo-Slot':slot}).json()
+        assert me['tenant_id']==new
+        assert me['memberships'][0]['language']=='Hinglish'
+    for endpoint in ('/api/tasks','/api/arrivals?scope=open','/api/approvals'):
+        assert secure.get(endpoint,headers=DEMO).json()==[]
+    assert store.get_doc('arrivals','previous-trip')['tenant_id']==old

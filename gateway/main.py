@@ -249,6 +249,8 @@ app = FastAPI(title="Bolo Gateway", version="0.3.0", lifespan=lifespan)
 app.include_router(a2a_router)
 from gateway.competition_evidence import router as competition_evidence_router
 app.include_router(competition_evidence_router)
+from gateway.demo_measurements import router as demo_measurements_router
+app.include_router(demo_measurements_router)
 from gateway.delivery_case import router as delivery_case_router
 app.include_router(delivery_case_router)
 app.include_router(real_workflow.router)
@@ -326,6 +328,7 @@ class ConfirmTaskRequest(BaseModel):
 
 class ResetWorkflowRequest(BaseModel):
     session_id: str = Field(max_length=400)
+    next_session_id: str | None = Field(default=None, pattern=r"^sess-[a-zA-Z0-9-]{1,100}$")
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -683,6 +686,9 @@ _CONFIRM_WORDS = r"\b(yes|haan|haa|ha|han|avunu|ok|okay|confirm|theek|thik|sahi|
 
 def _interpret_followup_offline(text: str, current: dict[str, Any]) -> dict[str, Any]:
     import re
+    from voice.corrections import explicit_count_correction
+    explicit=explicit_count_correction(text,current)
+    if explicit:return explicit
 
     low = text.lower()
     nums = [int(n) for n in re.findall(r"\b\d+\b", low)]
@@ -715,7 +721,11 @@ def api_interpret_followup(req: InterpretFollowupRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     allowed = {"supplier", "cartons_received", "cartons_damaged", "po_ref"}
     current = {k: req.current.get(k) for k in allowed}
-    if os.getenv("BOLO_LIVE_MODELS", "0") == "1":
+    from voice.corrections import explicit_count_correction
+    explicit=explicit_count_correction(text,current)
+    if explicit:
+        parsed=explicit
+    elif os.getenv("BOLO_LIVE_MODELS", "0") == "1":
         try:
             from google.genai import types
             from agents.model_config import get_model_id, get_vertex_genai_client
@@ -933,8 +943,22 @@ async def api_reset_workflow(req: ResetWorkflowRequest):
     live=get_live_session(req.session_id)
     if live is not None:
         live.current={};live.challan=None;live.damage_photo_url=None;live.task_id=None;live.preview_version=None
-        await live.websocket.close(code=1000,reason='Entry reset')
+        # The client may already have disconnected its old voice socket.
+        # Closing the draft remains successful and idempotent in that case.
+        try:
+            await live.websocket.close(code=1000,reason='Entry reset')
+        except (RuntimeError, WebSocketDisconnect):
+            pass
     voice_sessions.pop(req.session_id,None)
+    from voice.live_agent import _SESSIONS_BY_TASK
+    for key, owner in list(_SESSIONS_BY_TASK.items()):
+        if owner is live:
+            _SESSIONS_BY_TASK.pop(key,None)
+    if req.next_session_id:
+        get_store().set_doc('voice_drafts',prefix+req.next_session_id,{
+            'tenant_id':identity['tenant_id'],'current':{'new_delivery':True},
+            'updated_at':__import__('time').time(),
+        })
     write_audit_event(tenant_id=identity['tenant_id'],task_id='session:'+req.session_id,actor=identity['uid'],event='workflow.entry_reset')
     return {'closed':True}
 
@@ -1079,6 +1103,11 @@ async def api_apply_correction(task_id: str, req: CorrectionRequest) -> dict[str
     if existing and existing.get("runtime") == "first_party":
         if existing.get("tenant_id") != req.tenant_id: raise HTTPException(404, "Task not found")
         result = real_workflow.correct_task(existing, req.field, req.new_value)
+        active=get_task_session(task_id)
+        if active and active.tenant_id==req.tenant_id:
+            active.current.update(result.get('entities') or {})
+            active.preview_version=result['plan']['version']
+            save_delivery_state(active)
         await ws_manager.broadcast({"type": "plan", **result, "correction": {"field": req.field, "new_value": req.new_value, "heard_as": req.heard_as}})
         return result
     if not demo_data_allowed(): raise HTTPException(404, "Real task not found")
@@ -1527,13 +1556,17 @@ async def _agent_apply_correction(sess: Any, args: dict[str, Any]) -> dict[str, 
         return {"error": "no task yet; call submit_task first"}
     field_name = str(args.get("field"))
     value: Any = args.get("new_value")
+    from voice.corrections import explicit_count_correction
+    explicit=explicit_count_correction(str(args.get('heard_as','')),sess.current)
+    if explicit:
+        field_name=explicit['changes'][0]['field'];value=explicit['changes'][0]['new_value']
     if field_name in {'items','operational_details'} and isinstance(value,str):
         try: value=__import__('json').loads(value)
         except ValueError: return {'error':'Item corrections must contain a valid JSON array of confirmed line quantities.'}
     if field_name in {"cartons_received", "cartons_damaged"}:
-        try:
-            value = int(str(value).strip())
-        except ValueError:
+        from voice.corrections import quantity
+        value=quantity(value)
+        if value is None:
             return {"error": f"{field_name} must be a number; ask the worker"}
     out = await api_apply_correction(
         sess.task_id,
@@ -1542,7 +1575,7 @@ async def _agent_apply_correction(sess: Any, args: dict[str, Any]) -> dict[str, 
         ),
     )
     rb = out["read_back"]
-    sess.current[field_name] = value
+    sess.current.update(out.get('entities') or {field_name:value})
     sess.preview_version=out['plan']['version']
     save_delivery_state(sess)
     await sess.send(

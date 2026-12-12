@@ -90,7 +90,12 @@ async def run(args):
             checks=[]
             for expected in case.get('expected_tools',[]):
                 checks.append(any(c.get('name')==expected['name'] and all(c.get('args',{}).get(k)==v for k,v in expected.get('args',{}).items()) for c in calls))
-            results.append({'id':case['id'],'language':case['language'],'noise':'recorded mix' if noise else 'original recording','snr_db':args.snr_db if noise else None,'tool_checks':checks,'automated_pass':all(checks) if checks else None,'human_review_required':['transcription','numbers','preferred language','turn-taking','spoken read-back','noise behavior'],'events':events})
+            forbidden=[call['name'] for call in calls if call.get('name') in case.get('forbidden_tools',[])]
+            if case.get('forbidden_tools'): checks.append(not forbidden)
+            clarification_count=sum(bool(e.get('result',{}).get('needs_clarification')) for e in events if e.get('type')=='tool_result')
+            if case.get('require_clarification'): checks.append(clarification_count>0)
+            latencies=[e['last_ms'] for e in events if e.get('type')=='latency' and e.get('input_kind')=='audio']
+            results.append({'id':case['id'],'language':case['language'],'noise':'recorded mix' if noise else 'original recording','snr_db':args.snr_db if noise else None,'tool_checks':checks,'forbidden_calls':forbidden,'clarification_tool_results':clarification_count,'server_voice_ms':latencies,'automated_pass':all(checks) if checks else None,'human_review_required':['transcription','numbers','preferred language','turn-taking','spoken read-back','noise behavior'],'events':events})
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps({'method':'real Gemini native audio over Bolo WebSocket; lab replay, not field certification','results':results},ensure_ascii=False,indent=2),encoding='utf-8')
     print(f'Wrote {len(results)} native-audio trials to {args.output}; human review required')

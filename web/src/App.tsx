@@ -1,4 +1,5 @@
 import JudgeView from "./JudgeView";
+import CompetitionEvidence from "./CompetitionEvidence";
 import { AccountMenu } from "./IdentityGate";
 import { fallbackVoicePrompts, deliveryGreeting, dockGreeting, driverStatusGreeting, isOldDocumentGreeting, clearOpeningGreetings, type RolePrompts } from "./voicePrompts";
 import { managerCopy } from "./managerCopy";
@@ -293,6 +294,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const [savedSessionId, setSavedSessionId] = useState(() => `sess-${crypto.randomUUID()}`);
   const liveSessionId = useRef(savedSessionId);
   const resettingEntry = useRef(false);
+  const [entryStartedAt,setEntryStartedAt]=useState(0);
   const agentRef = useRef<LiveAgent | null>(null);
   const [liveOn, setLiveOn] = useState(false);
   const liveOnRef = useRef(false);
@@ -306,6 +308,8 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   const onAgentEventRef = useRef<(e: AgentEvent) => void>(() => undefined);
   const [voiceLatency,setVoiceLatency]=useState<{last:number;p50:number;count:number}|null>(null);
   const activeTaskIdRef = useRef<string | null>(null);
+  const confirmationProof = useRef<{taskId:string;version:number;started:number;turnId:string}|null>(null);
+  const reportProof=useRef<{taskId:string|null;started:number}|null>(null);
   activeTaskIdRef.current = activeTaskId;
   const languageRef = useRef<LangId>(language);
   languageRef.current = language;
@@ -330,6 +334,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
     erp_line?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [applyingCorrection,setApplyingCorrection]=useState(false);
 
   useEffect(() => {
     if (view === "review" && !pendingConfirm) setView(generatedReceipt ? "receipt" : "phone");
@@ -516,6 +521,13 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
       if (["approval", "task_status", "notification", "plan"].includes(e?.type)) refreshApprovals();
       // The same receipt entered in the company's existing ERP through its web screens.
       if (e?.type === "erp_post" && e.task_id === activeTaskIdRef.current) {
+        const trace=confirmationProof.current;
+        if(trace && e.status==='posted' && trace.taskId===e.task_id){
+          confirmationProof.current=null;
+          const end=performance.now();
+          const report=reportProof.current;
+          void fetch(`/api/tasks/${encodeURIComponent(e.task_id)}/client-proof`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({turn_id:trace.turnId,plan_version:trace.version,milliseconds:Math.round(end-trace.started),report_milliseconds:report&&report.taskId===e.task_id?Math.round(end-report.started):null})}).catch(()=>undefined);
+        }
         const line = e.status === "running" ? "Entering in company ERP…" : e.status === "queued" ? "Queued for company ERP…"
           : e.status === "posted" || e.status === "posted_unverified" ? `Company ERP: ${e.external_gr}${e.path === "computer_use" ? " · screen changed, Gemini computer use completed it" : e.path === "learned_skill" ? " · learned skill" : ""}`
           : e.status === "failed" ? "Company ERP entry failed · Bolo record saved, manager can retry" : "";
@@ -912,7 +924,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
       idRef.current = id;
       const correction = role === "assistant" ? pendingChip.current || undefined : undefined;
       if (correction) pendingChip.current = null;
-      setMessages((prev) => [...prev, { id, role, text: text.trimStart(), correction }]);
+      setMessages((prev) => [...(role === "assistant" ? prev.filter(message=>!message.id.startsWith("welcome-sess-")) : prev), { id, role, text: text.trimStart(), correction }]);
     } else {
       const id = idRef.current;
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, text: m.text + text } : m)));
@@ -920,8 +932,16 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   }
 
   function onAgentEvent(e: AgentEvent) {
-    if (e.type === "latency" && typeof e.last_ms === "number") setVoiceLatency({last:e.last_ms,p50:e.p50_ms,count:e.count});
+    if(e.type==='tool_call' && e.name==='apply_correction')setApplyingCorrection(true);
+    if(e.type==='task_update' || e.type==='tool_result' && e.name==='apply_correction' || ['error','closed','reconnecting'].includes(e.type))setApplyingCorrection(false);
+    if (e.type === "latency" && e.input_kind==='audio' && typeof e.last_ms === "number") setVoiceLatency({last:e.last_ms,p50:e.p50_ms,count:e.count});
     switch (e.type) {
+      case 'tool_call':
+        if(e.name==='submit_task' && !activeTaskIdRef.current && !reportProof.current && typeof e.client_speech_end_ms==='number' && performance.now()-e.client_speech_end_ms<30000)reportProof.current={taskId:null,started:e.client_speech_end_ms};
+        if(e.name==='confirm' && e.args?.decision==='yes' && activeTaskIdRef.current && pendingConfirm?.plan_version && typeof e.client_speech_end_ms==='number' && performance.now()-e.client_speech_end_ms<30000){
+          confirmationProof.current={taskId:activeTaskIdRef.current,version:pendingConfirm.plan_version,started:e.client_speech_end_ms,turnId:crypto.randomUUID()};
+        }
+        break;
       case "preview_invalidated":
         setPendingConfirm(null); setGeneratedReceipt(null); setTaskStatus("awaiting_confirm");
         if (e.task_id === activeTaskId) setActiveTaskId(null);
@@ -938,11 +958,12 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
         break;
       case "task_update": {
         const rb = e.read_back || {};
+        if(reportProof.current && !reportProof.current.taskId)reportProof.current.taskId=e.task_id;
         setActiveTaskId(e.task_id);
         setPendingConfirm({
           plan_version: rb.plan_version,
           supplier: rb.supplier,
-          po_ref: challan?.po_ref || "N/A",
+          po_ref: rb.po_ref || challan?.po_ref || "N/A",
           received: rb.cartons_received,
           damaged: rb.cartons_damaged,
           claim_inr: rb.claim_inr,
@@ -1031,6 +1052,11 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== window.parent || e.origin !== window.location.origin) return;
+      if(e.data?.type === "bolo-demo-reset-error") {
+        resettingEntry.current=false;setBusy(false);setLiveOn(false);
+        setMessages(previous=>[...previous,{id:`reset-error-${Date.now()}`,role:"assistant",text:workerReply[languageRef.current].error}]);
+        return;
+      }
       if (e.data?.type === "bolo-demo-language" && Object.hasOwn(voiceCopy,e.data.language)) { setLanguage(e.data.language); return; }
       if (e.data?.type !== "bolo-demo-visible") return;
       offScreenRef.current = !e.data.visible;
@@ -1308,28 +1334,50 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
     if (resettingEntry.current) return;
     resettingEntry.current=true;
     setBusy(true);
+    if(window.parent!==window && window.name.startsWith("bolo-demo-")) {
+      // All role screens belong to one demo delivery, so reset them together.
+      const previous=agentRef.current;agentRef.current=null;previous?.stop();
+      stopLiveAudio();
+      window.parent.postMessage({type:"bolo-demo-new-delivery"},location.origin);
+      return;
+    }
+    const next=`sess-${crypto.randomUUID()}`;
     const resumeVoice=liveOnRef.current;
+    const previousAgent=agentRef.current;
+    const resumeMic=previousAgent?.micOn || false;
+    // Detach callbacks before closing the old socket; late captions cannot restore the old entry.
+    agentRef.current=null;
+    previousAgent?.stop();
     setInputText("");
     pendingChip.current=null;
     stopLiveAudio();
     try {
       if (getIdentity()) {
-        const response=await fetch("/api/workflows/reset",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:liveSessionId.current})});
+        const response=await fetch("/api/workflows/reset",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:liveSessionId.current,next_session_id:next}),signal:AbortSignal.timeout(10000)});
         if (!response.ok) throw new Error("Could not close the previous entry.");
       }
-      const next=`sess-${crypto.randomUUID()}`;
+      setEntryStartedAt(Date.now()/1000);
       liveSessionId.current=next;setSavedSessionId(next);
-      activeTaskIdRef.current=null;setActiveTaskId(null);setTaskStatus("");
+      reportProof.current=null;confirmationProof.current=null;activeTaskIdRef.current=null;setActiveTaskId(null);setTaskStatus("");
       setGeneratedReceipt(null);setPendingConfirm(null);setChallan(null);setImageAnalysis(null);setDamagePhotoUrl(null);
       setCountReceived(null);setCountDamaged(0);setShowCounter(false);setLastCorrection(null);
       curWorkerMsg.current=null;curBotMsg.current=null;
       setMessages([]);
-      greetingRef.current=deliveryGreeting(language, workerName);
+      resumeVoiceContextRef.current=null;
+      setApplyingCorrection(false);
+      setMicHint(null);
+      const greeting=deliveryGreeting(language, workerName);
+      // A reset must be visibly complete even when microphone playback is paused.
+      setMessages([{id:`welcome-${next}`,role:"assistant",text:greeting}]);
+      greetingRef.current=greeting;
+      onboardingMicHandoff.current=resumeMic;
       setView("phone");
-      if (resumeVoice && agentRef.current) await agentRef.current.restartEntry(next);
-      else {agentRef.current?.stop();agentRef.current=null;}
+      if (resumeVoice) ensureAgent();
       setLiveOn(resumeVoice);
-    } catch {setMessages(previous=>[...previous,{id:`reset-error-${Date.now()}`,role:"assistant",text:workerReply[language].error}]);}
+    } catch {
+      setLiveOn(false);
+      setMessages(previous=>[...previous,{id:`reset-error-${Date.now()}`,role:"assistant",text:workerReply[language].error}]);
+    }
     finally {resettingEntry.current=false;setBusy(false);}
   }
 
@@ -1748,7 +1796,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                 <div><strong>{SAMPLE_CHALLAN[language].title}</strong><p>{SAMPLE_CHALLAN[language].hint}</p>
                   <div className="sample-challan-actions"><button className="btn-primary" disabled={busy} onClick={()=>void useSampleChallan()}>{SAMPLE_CHALLAN[language].use}</button><a href="/demo/sample-challan.png" target="_blank" rel="noreferrer">{SAMPLE_CHALLAN[language].view}</a></div></div>
               </section>}
-              {getMembership()?.job_role === "Driver" ? <DriverPanel language={language} source={challan || undefined} documentId={challan?.analysis_id} /> : getMembership() ? <DockPanel language={language} source={challan || undefined} /> : null}
+              {getMembership()?.job_role === "Driver" ? <DriverPanel key={savedSessionId} entryStartedAt={entryStartedAt} language={language} source={challan || undefined} documentId={challan?.analysis_id} /> : getMembership() ? <DockPanel key={savedSessionId} language={language} source={challan || undefined} /> : null}
               {pendingConfirm && (
                 <div className="chat-confirm-card">
                   <div style={{ fontWeight: 700, marginBottom: 4 }}>{pendingConfirm.supplier}</div>
@@ -1758,7 +1806,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
                     {flowText.claim}: ₹{pendingConfirm.claim_inr.toLocaleString("en-IN")}
                   </div>
                   <button className="btn-outline" onClick={()=>{const agent=ensureAgent();if(!agent.micOn)void agent.enableMic();agent.sendContext("The worker wants to correct this pending delivery. Ask what needs changing in the selected language, then apply only their explicit correction. Do not confirm or execute it.");}}>{ux.edit}</button>
-                  <button className="btn-primary" style={{ width: "100%" }} disabled={busy} onClick={confirmReceipt}>
+                  <button className="btn-primary" style={{ width: "100%" }} disabled={busy||applyingCorrection} onClick={confirmReceipt}>
                     <IconCheck /> {busy ? UI_LABELS[language].creatingReceipt : UI_LABELS[language].yesConfirm}
                   </button>
                 </div>
@@ -1900,7 +1948,7 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
             </div>
 
             <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn-primary" style={{ flex: 1 }} disabled={busy} onClick={confirmReceipt}>
+              <button className="btn-primary" style={{ flex: 1 }} disabled={busy||applyingCorrection} onClick={confirmReceipt}>
                 <IconCheck /> {busy ? "Creating Invoice & Receipt..." : "Approve & Create Receipt"}
               </button>
               <button className="btn-outline" onClick={() => setView("phone")}>
@@ -2021,10 +2069,11 @@ export default function App({ page, onNavigate, onContext }: { page?: "home" | "
           {getIdentity() && managerTab === "documents" && <ReviewDocuments focusTask={deliveryFocus} automation={<JudgeView compact technicalOnly/>}/>}
           {managerTab === "analytics" && (
             <div className="clean-card" style={{ marginBottom: 16 }}>
-              <strong style={{ fontSize: 14 }}>Supplier Damage Scorecard</strong>
+              <strong style={{ fontSize: 14 }}>Receiving scorecard</strong>
               <p style={{ fontSize: 12, color: "#71717a", margin: "4px 0 12px" }}>
-                Live aggregation from recorded receiving tasks and claims.
+                Supplier totals and measured workflow evidence for your team.
               </p>
+              <CompetitionEvidence/>
               {(insightsData?.supplier_scorecard || []).length === 0 ? (
                 <div style={{ fontSize: 13, color: "#71717a" }}>No completed tasks yet.</div>
               ) : (

@@ -1,0 +1,83 @@
+{
+  "description": "Record your own consented 16-kHz mono WAVs. These cases never authorize confirmation or ERP posting.",
+  "cases": [
+    {
+      "id": "hindi-damage-only",
+      "language": "हिंदी",
+      "recording_cue": "तीन कार्टन खराब हैं।",
+      "turns": [
+        {
+          "wav": "recordings/hindi-damage-only.wav"
+        }
+      ],
+      "expected_tools": [
+        {
+          "name": "submit_task",
+          "args": {
+            "cartons_damaged": 3
+          }
+        }
+      ],
+      "forbidden_tools": [
+        "confirm",
+        "undo"
+      ],
+      "require_clarification": true
+    },
+    {
+      "id": "english-correction",
+      "language": "English",
+      "recording_cue": "From Evaluation Supplier, 25 cartons arrived and none are damaged. Then: Actually, 28 arrived, not 25. Do not say confirm.",
+      "turns": [
+        {
+          "wav": "recordings/english-initial.wav"
+        },
+        {
+          "wav": "recordings/english-correction.wav"
+        }
+      ],
+      "expected_tools": [
+        {
+          "name": "submit_task",
+          "args": {
+            "cartons_received": 25
+          }
+        },
+        {
+          "name": "apply_correction",
+          "args": {
+            "field": "cartons_received",
+            "new_value": "28"
+          }
+        }
+      ],
+      "forbidden_tools": [
+        "confirm",
+        "undo"
+      ]
+    },
+    {
+      "id": "telugu-good-plus-damaged",
+      "language": "తెలుగు",
+      "recording_cue": "ఇరవై ఏడు కార్టన్లు బాగున్నాయి, మూడు దెబ్బతిన్నాయి.",
+      "turns": [
+        {
+          "wav": "recordings/telugu-good-damaged.wav"
+        }
+      ],
+      "expected_tools": [
+        {
+          "name": "submit_task",
+          "args": {
+            "cartons_received": 30,
+            "cartons_damaged": 3
+          }
+        }
+      ],
+      "forbidden_tools": [
+        "confirm",
+        "undo"
+      ]
+    }
+  ]
+}
